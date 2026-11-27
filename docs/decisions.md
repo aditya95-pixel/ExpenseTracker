@@ -54,3 +54,70 @@ Gotchas: Prisma binds JS numbers as `bigint` (needed an `::int` cast for `make_i
 ## 11. Aggregations are per currency
 Summing INR and USD together is meaningless, so analytics filter to a single `currency` (default INR) instead of
 pretending to convert. Real multi-currency support would need stored FX rates per date.
+
+## 12. OpenAPI generated from the Zod schemas, plus contract tests
+Hand-written API docs go stale. Request schemas in the spec are the same Zod objects the routes validate with
+(`@asteasolutions/zod-to-openapi`), and response schemas live in `server/src/openapi/schemas.ts`. A contract test then
+parses real responses from every endpoint against those schemas and checks each status code is documented, and a second
+test calls every documented operation to prove the route still exists. Docs can therefore only drift if CI goes red.
+Trade-off: the reverse (a new route nobody documented) is not detected automatically; that needs a router-introspection
+test or a code-first framework.
+
+## 13. Strict date and currency input (found while generating the docs)
+Generating the spec exposed that `z.coerce.date()` runs `new Date(x)` on anything: `null`, `0`, `true` and `false` all
+became 1970-01-01 and an expense dated 1970 was accepted, as was `from=0` in a filter. Dates are now an ISO date or
+datetime string validated first, then converted (`isoDateInput`). Currency was any 3 characters, but the client formats
+with `Intl.NumberFormat`, which throws on a malformed code and would crash the dashboard, so it is now exactly 3 letters,
+upper-cased. Lesson: coercion is convenient but is a validation bypass when the input is untrusted.
+
+## 14. Docs mounted before helmet
+Swagger UI needs inline scripts, which helmet's default Content-Security-Policy blocks. Rather than loosening the policy
+globally, only the two read-only documentation routes are mounted ahead of helmet; every API route keeps the strict
+policy, and a test asserts both (docs have no CSP header, `/api/health` does).
+
+## 15. E2E tests run against the production build
+A Vite dev server compiles modules on first request, so a cold start with several parallel browsers made lazy-loaded
+routes slow enough to fail 5-second assertions (7 of 20 tests, only on a cold cache). The suite now serves `vite build`
+output with `vite preview`: faster, deterministic, and it tests the bundle that actually ships.
+
+## 16. One container serves the API and the SPA (single origin)
+The Express app also serves the built React app, with `index.html` as the fallback for client-side routes. One origin
+means no CORS configuration, no cross-site cookie rules (`SameSite=None`) and no second deployment to keep in sync with
+the API version. Trade-off: static files are served by Node instead of a CDN, and the client and API cannot scale
+independently. For this app's traffic that is the right simplicity; the first thing to change at scale is a CDN in front.
+
+## 17. Production config has no defaults for secrets
+Development gets a convenient default `JWT_SECRET`; production gets none, and the app **refuses to boot** if
+`DATABASE_URL` is missing or `JWT_SECRET` is short or equals the development default (32 characters, so a length check
+alone would have accepted it; found while writing the test). A misconfigured deploy fails loudly at startup instead of
+running with a guessable signing key.
+
+## 18. Trust exactly one proxy hop
+Behind Render's load balancer the socket address is the proxy's, so without `trust proxy` the rate limiter would count
+all visitors as one client and lock everyone out together. `trust proxy` is set to `1` (not `true`, which would let a
+client spoof its address with its own `X-Forwarded-For`). Verified against the compiled server: 20 requests from one
+forwarded IP, then 429; 22 different forwarded IPs, no 429.
+
+## 19. Liveness and readiness are different probes
+`/api/health` only proves the process is up and is what the host restarts on, so a database blip cannot cause a restart
+loop. `/api/health/ready` runs `SELECT 1` and returns 503 when the database is unreachable; it is for monitoring and
+checks that migrations/credentials work after a deploy.
+
+## 20. Migrations run when the container starts
+`prisma migrate deploy` runs before the server starts, so schema and code always ship together and the repo is the single
+source of truth. Prisma takes an advisory lock, so two instances starting together do not corrupt each other. Trade-offs:
+a bad migration delays boot (the health check then fails and the old version keeps serving), and rollbacks need
+backward-compatible migrations (expand, then contract) because migrations only go forward. This is also why `prisma` (the
+CLI) is a production dependency.
+
+## 21. Strict CSP in production, so no inline scripts
+Helmet's default policy sends `script-src 'self'`. The theme bootstrap (which prevents a light/dark flash) used to be an
+inline script and would have been blocked, silently breaking the theme in production but not in development. It is now
+an external same-origin file that is still render-blocking. Browser tests that run against the single-origin server fail on
+any CSP violation, and reintroducing the inline script makes them fail with the browser's own error.
+
+## 22. Verifying a Dockerfile without Docker installed
+The dev machine has no Docker, so a CI job builds the image on every push, runs it exactly as Render does
+(`NODE_ENV=production`, migrations at start) against a Postgres service, and smoke-tests it: health, readiness, the SPA,
+deep links, JSON 404s, security headers, non-root user, a real write, refusal to boot with a weak secret, and a clean
+SIGTERM shutdown. The shutdown path cannot be tested on Windows (no SIGTERM delivery to Node), so CI is its only check.

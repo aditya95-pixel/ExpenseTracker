@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { currencyCode, isoDateInput } from '../../lib/validators.js';
 
 export const createExpenseSchema = z.object({
   amountCents: z.number().int().positive().max(100_000_000_00),
   categoryId: z.uuid(),
-  date: z.coerce.date(),
+  date: isoDateInput,
   note: z.string().trim().max(500).optional(),
-  currency: z.string().length(3).toUpperCase().optional(),
+  currency: currencyCode.optional(),
 });
 
 export const updateExpenseSchema = createExpenseSchema
@@ -17,8 +18,8 @@ export const listQuerySchema = z
     limit: z.coerce.number().int().min(1).max(100).default(20),
     cursor: z.string().optional(),
     categoryId: z.uuid().optional(),
-    from: z.coerce.date().optional(),
-    to: z.coerce.date().optional(),
+    from: isoDateInput.optional(),
+    to: isoDateInput.optional(),
   })
   .refine((q) => !q.from || !q.to || q.from <= q.to, { message: '`from` must be before `to`', path: ['from'] });
 

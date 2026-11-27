@@ -1,0 +1,21 @@
+# Keep the build context small and never ship secrets or local artefacts into an image.
+**/node_modules
+**/dist
+.git
+.github
+.env
+**/.env
+**/.env.*
+!**/.env.example
+
+# Not needed to build or run the app
+e2e
+docs
+*.md
+**/*.log
+**/test-results
+**/playwright-report
+**/screenshots
+Dockerfile
+.dockerignore
+render.yaml

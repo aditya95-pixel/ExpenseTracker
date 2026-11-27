@@ -6,7 +6,8 @@
   "scripts": {
     "test": "playwright test",
     "typecheck": "tsc",
-    "screenshots": "node tools/screenshots.mjs"
+    "screenshots": "node tools/screenshots.mjs",
+    "test:single-origin": "playwright test -c playwright.single-origin.config.ts"
   },
   "keywords": [],
   "author": "",

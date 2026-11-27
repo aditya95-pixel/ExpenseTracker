@@ -82,8 +82,11 @@ npm run dev                 # http://localhost:5173 (proxies /api to :4000)
 cd e2e
 npm install
 npx playwright install chromium   # one-time browser download
-npm test                          # starts its own API (:4100) and client (:5273), then runs the browser tests
+npm test                          # starts its own API (:4100) and a production build of the client (:5273), then runs the browser tests
 ```
+
+`npm run test:single-origin` runs the same suite against the deployed shape (one server serving the API and the built app)
+and adds deployment checks: deep links, the strict Content-Security-Policy, cache headers.
 
 The suite drives a real browser through sign-up/login, the expense lifecycle (including the dashboard updating),
 filtering, "Load more" pagination, category rules, cross-user data isolation, theming and the phone layout.
@@ -94,6 +97,30 @@ servers. Every account it creates has an `e2e-` email prefix and is deleted when
 
 The server tests run against the database in `DATABASE_URL`. Each test file tags its rows with a random prefix and
 deletes only those rows afterwards. Prefer pointing `DATABASE_URL` at a dev or branch database, not production data.
+
+## Deployment
+
+Deployed as a single Docker container (Express serves the API **and** the built React app, so one origin and a plain
+httpOnly cookie) on [Render](https://render.com), with Neon Postgres. [render.yaml](render.yaml) is the Blueprint; CI must
+pass before a commit is deployed, and the container applies database migrations on start. The step-by-step guide,
+rollback and troubleshooting live in [docs/deployment.md](docs/deployment.md).
+
+Production hardening: the app refuses to boot without a strong `JWT_SECRET`, runs as a non-root user, trusts exactly one
+proxy hop (so rate limits see real client IPs), emits structured JSON logs with cookies redacted, exposes liveness
+(`/api/health`) and readiness (`/api/health/ready`) probes, and shuts down gracefully on SIGTERM.
+
+## API documentation
+
+Interactive OpenAPI 3.1 docs are served by the API itself:
+
+- **Swagger UI:** `http://localhost:4000/api/docs/` (also reachable through the client dev server at `:5173/api/docs/`)
+- **Raw spec:** `http://localhost:4000/api/openapi.json`: import it into Postman/Insomnia or generate a typed client
+
+![Swagger UI for the Expense Tracker API](docs/images/api-docs.png)
+
+The spec is generated from the same Zod schemas the routes validate with, so documented inputs can't drift from enforced
+ones, and contract tests parse real responses against the documented response schemas. To try endpoints from the UI,
+call `POST /api/auth/login` first; the browser then sends the session cookie automatically.
 
 ## API overview
 
@@ -124,4 +151,4 @@ docs/     Design decisions and screenshots
 ## Roadmap
 
 Budgets and alerts, recurring expenses, CSV import/export, idempotency keys on create, Redis-backed rate limiting,
-OpenAPI docs, deployment.
+error tracking and uptime monitoring.

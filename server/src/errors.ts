@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
+import { logger } from './logger.js';
 
 export class AppError extends Error {
   constructor(
@@ -16,7 +17,7 @@ export const notFound: RequestHandler = (_req, res) => {
 };
 
 // Central error handler: every failure returns the same { error: { code, message } } shape.
-export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof ZodError) {
     res.status(400).json({
       error: {
@@ -31,6 +32,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(err.status).json({ error: { code: err.code, message: err.message } });
     return;
   }
-  console.error(err);
+  // Unexpected failure: log the real error server-side (with the request id), return only a generic message.
+  (req.log ?? logger).error({ err }, 'unhandled error');
   res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong' } });
 };

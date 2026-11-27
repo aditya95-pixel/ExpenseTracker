@@ -88,8 +88,12 @@ jobs:
         working-directory: server
       - run: npx playwright install --with-deps chromium
         working-directory: e2e
-      # Playwright itself starts the API (port 4100) and the Vite client (port 5273); see e2e/playwright.config.ts.
+      # Playwright itself starts the API (:4100) and a production build of the client (:5273); see e2e/playwright.config.ts.
       - run: npx playwright test
+        working-directory: e2e
+      # Same suite again against the deployed shape: one server serving the API and the built SPA, plus deployment
+      # checks (deep links, strict CSP, cache headers). See e2e/playwright.single-origin.config.ts.
+      - run: npx playwright test -c playwright.single-origin.config.ts
         working-directory: e2e
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -99,6 +103,83 @@ jobs:
             e2e/playwright-report/
             e2e/test-results/
           retention-days: 7
+
+  docker:
+    name: Docker image (build + smoke test)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: expense_docker
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_URL: postgresql://postgres:postgres@localhost:5432/expense_docker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the production image
+        run: docker build -t expense-tracker:ci .
+
+      # Exactly how Render runs it: NODE_ENV=production, migrations applied by the container's own startup command.
+      - name: Start the container
+        run: |
+          docker run -d --name app --network host \
+            -e NODE_ENV=production -e PORT=4000 \
+            -e DATABASE_URL="$DB_URL" -e DIRECT_URL="$DB_URL" \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            expense-tracker:ci
+
+      - name: Wait until it is serving
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS http://localhost:4000/api/health > /dev/null; then echo "up after ~$((i*2))s"; exit 0; fi
+            sleep 2
+          done
+          echo "container never became healthy"; docker logs app; exit 1
+
+      - name: Smoke test
+        run: |
+          set -e
+          curl -fsS localhost:4000/api/health/ready | grep -q '"ok"'                         # database reachable, migrations applied
+          curl -fsS localhost:4000/ | grep -q '<div id="root">'                              # React app is served
+          curl -fsS localhost:4000/expenses | grep -q '<div id="root">'                      # SPA fallback for deep links
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:4000/api/nope)" = 404     # JSON 404, not the app
+          curl -fsS localhost:4000/api/openapi.json | grep -q '"openapi":"3.1.0"'            # API docs are served
+          curl -sI localhost:4000/ | grep -qi 'content-security-policy'                      # strict headers present
+          test "$(docker exec app id -u)" != "0"                                             # not running as root
+          curl -fsS -X POST -H 'content-type: application/json' \
+            -d '{"email":"smoke@example.com","password":"correct-horse-1"}' \
+            localhost:4000/api/auth/register | grep -q '"user"'                              # real write path works
+
+      - name: Weak configuration must refuse to boot
+        run: |
+          out=$(docker run --rm -e NODE_ENV=production -e DATABASE_URL=x -e DIRECT_URL=x -e JWT_SECRET=short \
+                  expense-tracker:ci node dist/index.js 2>&1) && { echo "booted with a weak secret!"; exit 1; } || true
+          echo "$out" | grep -q 'JWT_SECRET'
+
+      # Hosts send SIGTERM on every deploy. The app must drain and exit 0 well inside the grace period.
+      # (This cannot be tested on Windows, which does not deliver SIGTERM to Node; Linux CI can.)
+      - name: Graceful shutdown on SIGTERM
+        run: |
+          start=$(date +%s)
+          docker stop -t 20 app
+          took=$(( $(date +%s) - start ))
+          echo "stopped in ${took}s"
+          test "$took" -lt 15                                          # exited on its own, not force-killed after the timeout
+          test "$(docker inspect -f '{{.State.ExitCode}}' app)" = "0"  # clean exit code
+          docker logs app 2>&1 | grep -q 'shutting down'               # our SIGTERM handler ran
+
+      - name: Container logs
+        if: always()
+        run: docker logs app || true
 
   client:
     name: Client (typecheck, test, build)

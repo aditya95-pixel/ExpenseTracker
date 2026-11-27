@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["tests", "tools", "playwright.config.ts", "global-teardown.ts"]
+  "include": ["tests", "tools", "playwright.config.ts", "playwright.single-origin.config.ts", "global-teardown.ts"]
 }

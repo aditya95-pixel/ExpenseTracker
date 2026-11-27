@@ -11,6 +11,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   globalTeardown: './global-teardown.ts',
+  // The API talks to a remote database, so allow assertions a little more time than the 5s default.
+  expect: { timeout: 10_000 },
   use: {
     baseURL: `http://localhost:${WEB_PORT}`,
     trace: 'retain-on-failure',
@@ -28,13 +30,15 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      // --bypass-lock lets this run alongside your own `npm run dev` (Vite 8 otherwise refuses a 2nd server).
-      command: `npx vite --port ${WEB_PORT} --strictPort --bypass-lock`,
+      // Tests run against the PRODUCTION build (what actually ships), served by `vite preview`, which reuses the
+      // dev proxy config (/api -> API_URL). A dev server compiles modules on first request, so a cold start with
+      // many parallel browsers made lazy routes load too slowly and the suite flaky. The build is fast and deterministic.
+      command: `npm run build && npx vite preview --port ${WEB_PORT} --strictPort`,
       cwd: '../client',
       url: `http://localhost:${WEB_PORT}`,
       env: { API_URL: `http://localhost:${API_PORT}` },
       reuseExistingServer: false,
-      timeout: 60_000,
+      timeout: 120_000,
     },
   ],
 });

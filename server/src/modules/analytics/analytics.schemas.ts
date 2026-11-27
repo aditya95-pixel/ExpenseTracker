@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { currencyCode, isoDateInput } from '../../lib/validators.js';
 
-const currency = z.string().length(3).toUpperCase().default('INR');
+const currency = currencyCode.default('INR');
 
 export const rangeQuerySchema = z
   .object({
-    from: z.coerce.date().optional(),
-    to: z.coerce.date().optional(),
+    from: isoDateInput.optional(),
+    to: isoDateInput.optional(),
     currency,
   })
   .refine((q) => !q.from || !q.to || q.from <= q.to, { message: '`from` must be before `to`', path: ['from'] });

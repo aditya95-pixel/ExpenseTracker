@@ -1,14 +1,38 @@
+# --- Dependencies and build output -------------------------------------------------------------
 node_modules/
 dist/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# --- Secrets: never commit these. Only the .env.example templates are tracked --------------------
 .env
 .env.*
 !.env.example
-*.log
-.DS_Store
+*.pem
+*.key
 
-# Playwright / screenshot helper output (curated images live in docs/images)
+# --- Logs ----------------------------------------------------------------------------------------
+*.log
+
+# --- Test output (curated images live in docs/images) --------------------------------------------
 e2e/screenshots/
 e2e/test-results/
 e2e/playwright-report/
+e2e/blob-report/
+e2e/playwright/.cache/
 
+# --- Scratch files (e.g. foo.tmp.ts, probe.tmp.mjs) ----------------------------------------------
+*.tmp.*
+
+# --- Editor, OS and tool-local files -------------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Local-only docs -----------------------------------------------------------------------------
 CLAUDE.md
