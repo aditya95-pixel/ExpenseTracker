@@ -1,0 +1,131 @@
+@import 'tailwindcss';
+
+/* Class-based dark mode: <html class="dark"> (set by index.html before paint, toggled by ThemeProvider). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Every colour in the UI comes from these, so both themes stay consistent. */
+:root {
+  --bg: #f3f3f7;
+  --surface: #ffffff;
+  --surface-2: #eeeef3;
+  --line: rgba(15, 15, 30, 0.09);
+  --fg: #0b0b12;
+  --muted: #6b6b7a;
+  --shadow: 0 1px 2px rgba(20, 20, 40, 0.04), 0 14px 32px -18px rgba(20, 20, 40, 0.22);
+  --glow-a: rgba(139, 92, 246, 0.1);
+  --glow-b: rgba(244, 63, 94, 0.07);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #040406;
+  --surface: #0b0b0e;
+  --surface-2: #15151a;
+  --line: rgba(255, 255, 255, 0.09);
+  --fg: #ffffff;
+  --muted: #8c8c99;
+  --shadow: none;
+  --glow-a: rgba(139, 92, 246, 0.13);
+  --glow-b: rgba(244, 63, 94, 0.08);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --font-sans: 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  color: var(--fg);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Soft ambient colour behind the page. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(60rem 40rem at 85% -10%, var(--glow-a), transparent 60%),
+    radial-gradient(50rem 36rem at -10% 110%, var(--glow-b), transparent 60%);
+  pointer-events: none;
+}
+
+/* Heading text fading from foreground to muted, like the reference. */
+.title-gradient {
+  background: linear-gradient(90deg, var(--fg) 30%, var(--muted));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Glassy rounded card with an optional accent tint (set --accent inline). */
+.card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.75rem;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent, transparent) 14%, transparent), transparent 58%),
+    var(--surface);
+  box-shadow: var(--shadow);
+  transition:
+    transform 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--accent, var(--fg)) 45%, var(--line));
+}
+
+/* Accent bar that appears under a hovered card. */
+.card-hover::after {
+  content: '';
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 0;
+  height: 3px;
+  border-radius: 999px 999px 0 0;
+  background: var(--accent, var(--fg));
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.card-hover:hover::after {
+  opacity: 1;
+}
+
+.accent-text {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--fg) 60%, transparent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .card-hover::after {
+    transition: none;
+  }
+  .card-hover:hover {
+    transform: none;
+  }
+}

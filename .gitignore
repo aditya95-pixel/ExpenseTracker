@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Playwright / screenshot helper output (curated images live in docs/images)
+e2e/screenshots/
+e2e/test-results/
+e2e/playwright-report/
+
+CLAUDE.md

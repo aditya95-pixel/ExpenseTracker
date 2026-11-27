@@ -1,0 +1,49 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  createdAt    DateTime   @default(now())
+  categories   Category[]
+  expenses     Expense[]
+}
+
+model Category {
+  id        String    @id @default(uuid())
+  userId    String
+  name      String
+  // Hex accent for charts and badges, assigned at creation (least-used palette colour for this user).
+  color     String    @default("#8b5cf6")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses  Expense[]
+
+  @@unique([userId, name])
+}
+
+model Expense {
+  id          String   @id @default(uuid())
+  userId      String
+  categoryId  String
+  // Money is stored as integer minor units (cents) to avoid float errors.
+  amountCents Int
+  currency    String   @default("INR")
+  date        DateTime
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    Category @relation(fields: [categoryId], references: [id])
+
+  // Supports the main list query (per user, newest first) and date-range filters.
+  @@index([userId, date(sort: Desc)])
+  @@index([userId, categoryId, date])
+}
