@@ -1,5 +1,7 @@
 # Expense Tracker
 
+[![CI](https://github.com/aditya95-pixel/ExpenseTracker/actions/workflows/ci.yml/badge.svg)](https://github.com/aditya95-pixel/ExpenseTracker/actions/workflows/ci.yml)
+
 A full-stack expense tracker with authentication, categorised spending, cursor-paginated history, SQL-backed
 analytics and a light/dark UI.
 
