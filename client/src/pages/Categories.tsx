@@ -190,7 +190,7 @@ function SubcategoryList({ category, onAdd, onRename, onDelete }: SubProps) {
         }}
       >
         <Input aria-label={`New subcategory for ${category.name}`} placeholder="Add subcategory (optional)" maxLength={50} value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1 py-1.5 text-sm" />
-        <Button type="submit" variant="ghost" disabled={!name.trim()}>
+        <Button type="submit" variant="ghost" aria-label={`Add subcategory to ${category.name}`} disabled={!name.trim()}>
           <Plus className="size-4" aria-hidden />
           Add
         </Button>

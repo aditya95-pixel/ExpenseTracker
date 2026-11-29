@@ -70,6 +70,7 @@ test.describe('expenses', () => {
     await signUpViaApi(page);
     await createCategory(page, 'Travel');
     await page.goto('/categories');
+    await expect(page.getByText('Travel', { exact: true })).toBeVisible(); // list loaded, so every button is on the page
     await page.getByLabel('New category name').fill('Travel');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('Category name already exists');
