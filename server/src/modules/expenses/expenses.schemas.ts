@@ -4,6 +4,8 @@ import { currencyCode, isoDateInput } from '../../lib/validators.js';
 export const createExpenseSchema = z.object({
   amountCents: z.number().int().positive().max(100_000_000_00),
   categoryId: z.uuid(),
+  // Optional; null clears it on update. Must belong to `categoryId`.
+  subcategoryId: z.uuid().nullable().optional(),
   date: isoDateInput,
   note: z.string().trim().max(500).optional(),
   currency: currencyCode.optional(),

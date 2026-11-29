@@ -135,6 +135,7 @@ All routes except `/api/health` and `/api/auth/register|login` require the sessi
 | GET | `/api/auth/me` | Current user |
 | GET, POST | `/api/categories` | List / create (colour auto-assigned) |
 | PATCH, DELETE | `/api/categories/:id` | Rename / delete (409 if it still has expenses) |
+| POST, PATCH, DELETE | `/api/categories/:id/subcategories[/:subId]` | Optional second level under a category |
 | GET | `/api/expenses` | `limit`, `cursor`, `categoryId`, `from`, `to` → `{ items, nextCursor }` |
 | POST | `/api/expenses` | `{ amountCents, categoryId, date, note? }` |
 | GET, PATCH, DELETE | `/api/expenses/:id` | One expense |

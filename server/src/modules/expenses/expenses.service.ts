@@ -12,6 +12,7 @@ const select = {
   createdAt: true,
   updatedAt: true,
   category: { select: { id: true, name: true, color: true } },
+  subcategory: { select: { id: true, name: true } },
 } as const;
 
 const notFound = () => new AppError(404, 'Expense not found', 'NOT_FOUND');
@@ -20,6 +21,15 @@ const notFound = () => new AppError(404, 'Expense not found', 'NOT_FOUND');
 async function assertOwnsCategory(userId: string, categoryId: string) {
   const found = await prisma.category.findFirst({ where: { id: categoryId, userId }, select: { id: true } });
   if (!found) throw new AppError(400, 'Unknown category', 'INVALID_CATEGORY');
+}
+
+// A subcategory must exist, belong to the caller (via its category) AND to the expense's category.
+async function assertSubcategoryFits(userId: string, categoryId: string, subcategoryId: string) {
+  const found = await prisma.subcategory.findFirst({
+    where: { id: subcategoryId, categoryId, category: { userId } },
+    select: { id: true },
+  });
+  if (!found) throw new AppError(400, 'Unknown subcategory for this category', 'INVALID_SUBCATEGORY');
 }
 
 // Keyset (cursor) pagination over (date desc, id desc). Unlike OFFSET it stays fast on deep pages
@@ -71,12 +81,23 @@ export async function get(userId: string, id: string) {
 
 export async function create(userId: string, input: CreateExpense) {
   await assertOwnsCategory(userId, input.categoryId);
+  if (input.subcategoryId) await assertSubcategoryFits(userId, input.categoryId, input.subcategoryId);
   return prisma.expense.create({ data: { ...input, userId }, select });
 }
 
 export async function update(userId: string, id: string, input: UpdateExpense) {
   if (input.categoryId) await assertOwnsCategory(userId, input.categoryId);
-  const { count } = await prisma.expense.updateMany({ where: { id, userId }, data: input });
+  const data: UpdateExpense = { ...input };
+  if (input.categoryId || input.subcategoryId) {
+    // Validate the subcategory against the category the expense will have after this update.
+    const current = await prisma.expense.findFirst({ where: { id, userId }, select: { categoryId: true } });
+    if (!current) throw notFound();
+    const categoryId = input.categoryId ?? current.categoryId;
+    if (input.subcategoryId) await assertSubcategoryFits(userId, categoryId, input.subcategoryId);
+    // Moving to another category without choosing a subcategory drops the old one (it belongs to the old category).
+    else if (input.categoryId !== current.categoryId && input.subcategoryId === undefined) data.subcategoryId = null;
+  }
+  const { count } = await prisma.expense.updateMany({ where: { id, userId }, data });
   if (count === 0) throw notFound();
   return get(userId, id);
 }

@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expense Tracker: technical overview</title>
+<meta name="description" content="Every technical component of the Expense Tracker project and why it was chosen.">
+<script>
+  // Apply the saved (or OS) theme before first paint to avoid a flash.
+  try {
+    var t = localStorage.getItem('tov-theme');
+    var d = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.setAttribute('data-theme', d ? 'dark' : 'light');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
+</script>
+<style>
+  :root {
+    --bg: #f3f3f7; --surface: #ffffff; --surface-2: #eeeef3; --line: rgba(15,15,30,.10); --line-strong: rgba(15,15,30,.22);
+    --fg: #0b0b12; --muted: #5f5f6e; --code-bg: #eceef5; --shadow: 0 1px 2px rgba(20,20,40,.05), 0 14px 32px -20px rgba(20,20,40,.25);
+    --glow-a: rgba(139,92,246,.10); --glow-b: rgba(244,63,94,.07);
+    --fe: #8b5cf6; --be: #e11d48; --db: #2563eb; --sec: #d97706; --test: #059669; --ops: #0891b2;
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    --bg: #040406; --surface: #0b0b0e; --surface-2: #15151a; --line: rgba(255,255,255,.10); --line-strong: rgba(255,255,255,.24);
+    --fg: #ffffff; --muted: #9a9aa8; --code-bg: #17171d; --shadow: none;
+    --glow-a: rgba(139,92,246,.14); --glow-b: rgba(244,63,94,.08);
+    --fe: #a78bfa; --be: #fb7185; --db: #60a5fa; --sec: #fbbf24; --test: #34d399; --ops: #22d3ee;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 84px; background: var(--bg); }
+  body {
+    margin: 0; color: var(--fg); background: transparent; line-height: 1.6; font-size: 16px;
+    font-family: Inter, ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(60rem 40rem at 85% -10%, var(--glow-a), transparent 60%), radial-gradient(50rem 36rem at -10% 110%, var(--glow-b), transparent 60%);
+  }
+  a { color: inherit; }
+  code, pre { font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; }
+  code { background: var(--code-bg); padding: .12em .4em; border-radius: 6px; font-size: .86em; word-break: break-word; }
+  :focus-visible { outline: 2px solid var(--fe); outline-offset: 2px; border-radius: 6px; }
+
+  /* top bar */
+  .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px); background: color-mix(in srgb, var(--bg) 82%, transparent); border-bottom: 1px solid var(--line); }
+  .topbar-inner { max-width: 1240px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 14px; align-items: center; }
+  .brand { font-weight: 800; letter-spacing: -.01em; white-space: nowrap; }
+  .search { flex: 1; min-width: 0; }
+  .search input { width: 100%; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; font-size: 14px; }
+  .search input::placeholder { color: var(--muted); }
+  .iconbtn { border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .iconbtn:hover { border-color: var(--line-strong); }
+
+  .layout { max-width: 1240px; margin: 0 auto; padding: 0 20px 80px; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 36px; }
+  nav.toc { position: sticky; top: 76px; align-self: start; max-height: calc(100vh - 96px); overflow: auto; padding: 28px 0; font-size: 14px; }
+  nav.toc h2 { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  nav.toc a { display: block; text-decoration: none; color: var(--muted); padding: 6px 12px; border-left: 2px solid var(--line); }
+  nav.toc a:hover { color: var(--fg); }
+  nav.toc a.active { color: var(--fg); border-left-color: var(--fe); font-weight: 600; }
+  main { min-width: 0; }
+
+  /* hero */
+  .hero { padding: 54px 0 26px; }
+  .eyebrow { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); line-height: 1.05; letter-spacing: -.03em; margin: 10px 0 16px; font-weight: 800;
+       background: linear-gradient(90deg, var(--fg) 35%, var(--muted)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: 1.12rem; color: var(--muted); max-width: 70ch; margin: 0; }
+  .lede strong { color: var(--fg); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 30px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .stat b { display: block; font-size: 1.9rem; letter-spacing: -.02em; line-height: 1.1; }
+  .stat span { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+  /* sections */
+  section { padding-top: 44px; }
+  h2.sec { font-size: clamp(1.6rem, 3vw, 2.1rem); letter-spacing: -.02em; margin: 0 0 6px; font-weight: 800; }
+  .sec-sub { color: var(--muted); margin: 0 0 22px; max-width: 75ch; }
+  h3 { margin: 0; font-size: 1.1rem; letter-spacing: -.01em; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow); padding: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+
+  .comp { position: relative; overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--accent, transparent) 11%, transparent), transparent 58%), var(--surface);
+          border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow); padding: 22px 24px; }
+  .comp header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .ver { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
+  .chip { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); white-space: nowrap; }
+  .fe { --accent: var(--fe); } .be { --accent: var(--be); } .db { --accent: var(--db); } .sec-c { --accent: var(--sec); } .te { --accent: var(--test); } .op { --accent: var(--ops); }
+  dl { margin: 0; display: grid; grid-template-columns: 86px 1fr; gap: 8px 14px; font-size: 14.5px; }
+  dt { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding-top: 3px; }
+  dd { margin: 0; }
+
+  /* tables */
+  .tablewrap { overflow-x: auto; border-radius: 22px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; min-width: 640px; }
+  th, td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  th { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); }
+  tr:last-child td { border-bottom: 0; }
+
+  /* diagrams */
+  figure { margin: 0; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; }
+  svg.diagram { width: 100%; height: auto; display: block; color: var(--muted); }
+  svg.diagram .b { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.2; }
+  svg.diagram .big { fill: none; stroke: var(--line-strong); stroke-width: 1.4; stroke-dasharray: 6 5; }
+  svg.diagram .hl { fill: color-mix(in srgb, var(--fe) 14%, var(--surface-2)); stroke: var(--fe); }
+  svg.diagram .hlb { fill: color-mix(in srgb, var(--db) 14%, var(--surface-2)); stroke: var(--db); }
+  svg.diagram text { fill: var(--fg); font-family: inherit; font-size: 13.5px; }
+  svg.diagram text.s { fill: var(--muted); font-size: 12px; }
+  svg.diagram text.t { font-weight: 700; font-size: 13.5px; }
+  .scroll-x { overflow-x: auto; }
+  .scroll-x svg.diagram { min-width: 780px; } /* keep the diagram legible on phones: scroll instead of shrinking */
+  td:first-child code { white-space: nowrap; }
+  svg.diagram path.a { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#arr); }
+
+  .flow { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+  .flow .step { flex: 1 1 150px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; font-size: 14px; position: relative; }
+  .flow .step b { display: block; margin-bottom: 4px; }
+  .flow .step small { color: var(--muted); display: block; line-height: 1.45; }
+  .flow .arrow { align-self: center; color: var(--muted); font-size: 20px; }
+
+  ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 10px; }
+  ol.steps li { counter-increment: s; display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; font-size: 14.5px; }
+  ol.steps li::before { content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line-strong); font-weight: 700; font-size: 13px; }
+
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+  .story { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .story h3 { font-size: 1rem; margin-bottom: 6px; }
+  .story p { margin: 0 0 6px; font-size: 14.5px; }
+  .story .found { font-size: 12px; color: var(--muted); }
+  .pill { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+  ul.clean { margin: 0; padding-left: 18px; } ul.clean li { margin: 4px 0; }
+  .note { border-left: 3px solid var(--sec); background: color-mix(in srgb, var(--sec) 10%, var(--surface)); border-radius: 0 16px 16px 0; padding: 12px 16px; font-size: 14.5px; margin-top: 16px; }
+  .empty { display: none; text-align: center; color: var(--muted); padding: 40px 0; }
+  footer { margin-top: 60px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } nav.toc { display: none; } dl { grid-template-columns: 1fr; gap: 2px; } dt { padding-top: 8px; } }
+  @media (max-width: 560px) { .brand { display: none; } .card { padding: 16px; } .comp { padding: 18px; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  @media print {
+    .topbar, nav.toc, .search { display: none !important; }
+    :root, [data-theme="dark"] { --bg: #fff; --surface: #fff; --surface-2: #f2f2f6; --fg: #000; --muted: #444; --line: #ccc; --line-strong: #999; --code-bg: #eee; --shadow: none; color-scheme: light; }
+    body::before { display: none; } .layout { display: block; padding: 0; } .comp, .card, .story, ol.steps li { break-inside: avoid; } section { padding-top: 24px; }
+    h1 { -webkit-text-fill-color: #000; color: #000; background: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <span class="brand">Expense Tracker</span>
+    <label class="search"><span style="position:absolute;left:-9999px">Filter components</span>
+      <input id="q" type="search" placeholder="Filter, e.g. “cookie”, “index”, “Docker”" autocomplete="off">
+    </label>
+    <button class="iconbtn" id="theme" type="button" aria-label="Toggle light and dark theme">Theme</button>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="Sections">
+  <h2>Contents</h2>
+  <a href="#overview">Overview</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#lifecycle">Request lifecycle</a>
+  <a href="#frontend">Frontend</a>
+  <a href="#backend">Backend</a>
+  <a href="#data">Database</a>
+  <a href="#patterns">Design patterns</a>
+  <a href="#security">Security</a>
+  <a href="#api">API &amp; docs</a>
+  <a href="#testing">Testing</a>
+  <a href="#devops">Delivery &amp; ops</a>
+  <a href="#stories">Bugs found &amp; lessons</a>
+  <a href="#limits">Limits &amp; next steps</a>
+</nav>
+
+<main>
+
+<!-- ============================ OVERVIEW ============================ -->
+<div class="hero" id="overview">
+  <div class="eyebrow">Technical overview</div>
+  <h1>Every component, and why it is there</h1>
+  <p class="lede">A full-stack expense tracker built as a <strong>production-grade portfolio project</strong>: React + TypeScript on the front,
+    Express + Prisma + PostgreSQL behind it, a Docker image deployed to Render, and a CI pipeline that tests the app in a
+    real browser. This page explains each technical choice, what it replaced, and where it lives in the repo.</p>
+  <div class="stats">
+    <div class="stat"><b>99</b><span>automated tests</span></div>
+    <div class="stat"><b>4</b><span>CI jobs gate every deploy</span></div>
+    <div class="stat"><b>22</b><span>written design decisions</span></div>
+    <div class="stat"><b>1</b><span>origin: API and app together</span></div>
+    <div class="stat"><b>cents</b><span>money stored as exact integers</span></div>
+  </div>
+  <p class="sec-sub" style="margin-top:16px">Tests: 63 server (Vitest + Supertest, real Postgres) · 10 client (Vitest + Testing Library) · 26 end-to-end (Playwright, real Chromium).
+    Versions below are the ones pinned in the three <code>package.json</code> files.</p>
+</div>
+
+<!-- ============================ ARCHITECTURE ============================ -->
+<section id="architecture">
+  <h2 class="sec">Architecture</h2>
+  <p class="sec-sub">One container serves both the API and the built React app, so the browser only ever talks to a single origin. The session lives in an httpOnly cookie that JavaScript cannot read.</p>
+  <div class="card">
+    <figure class="scroll-x">
+      <svg class="diagram" viewBox="0 0 980 430" role="img" aria-label="Architecture: browser talks to one Render container running Express and the static app, which talks to Neon Postgres">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+
+        <rect class="b hl" x="14" y="150" width="170" height="130" rx="18"/>
+        <text class="t" x="99" y="186" text-anchor="middle">Browser</text>
+        <text class="s" x="99" y="208" text-anchor="middle">React SPA</text>
+        <text class="s" x="99" y="226" text-anchor="middle">TanStack Query cache</text>
+        <text class="s" x="99" y="244" text-anchor="middle">httpOnly cookie</text>
+        <text class="s" x="99" y="262" text-anchor="middle">(sent automatically)</text>
+
+        <path class="a" d="M184 215 H262"/>
+        <text class="s" x="223" y="205" text-anchor="middle">HTTPS</text>
+
+        <rect class="big" x="262" y="14" width="500" height="402" rx="24"/>
+        <text class="t" x="282" y="40">Render web service · Docker container (non-root)</text>
+
+        <rect class="b" x="284" y="56" width="300" height="46" rx="12"/>
+        <text class="t" x="300" y="76">Middleware</text><text class="s" x="300" y="93">logging · helmet CSP · CORS · JSON · cookies</text>
+        <rect class="b" x="284" y="118" width="300" height="46" rx="12"/>
+        <text class="t" x="300" y="138">requireAuth</text><text class="s" x="300" y="155">verifies the JWT cookie, sets req.userId</text>
+        <rect class="b" x="284" y="180" width="300" height="46" rx="12"/>
+        <text class="t" x="300" y="200">Routes + Zod validation</text><text class="s" x="300" y="217">auth · categories · expenses · analytics</text>
+        <rect class="b" x="284" y="242" width="300" height="46" rx="12"/>
+        <text class="t" x="300" y="262">Services</text><text class="s" x="300" y="279">business rules, ownership checks, SQL</text>
+        <rect class="b hlb" x="284" y="304" width="300" height="46" rx="12"/>
+        <text class="t" x="300" y="324">Prisma Client</text><text class="s" x="300" y="341">typed queries + parameterised raw SQL</text>
+
+        <path class="a" d="M434 102 V118"/><path class="a" d="M434 164 V180"/><path class="a" d="M434 226 V242"/><path class="a" d="M434 288 V304"/>
+
+        <rect class="b" x="604" y="56" width="140" height="70" rx="12"/>
+        <text class="t" x="620" y="80">Static SPA</text><text class="s" x="620" y="98">index.html fallback</text><text class="s" x="620" y="114">hashed assets</text>
+        <rect class="b" x="604" y="142" width="140" height="70" rx="12"/>
+        <text class="t" x="620" y="166">API docs</text><text class="s" x="620" y="184">/api/docs</text><text class="s" x="620" y="200">/api/openapi.json</text>
+        <rect class="b" x="604" y="228" width="140" height="70" rx="12"/>
+        <text class="t" x="620" y="252">Health probes</text><text class="s" x="620" y="270">/api/health</text><text class="s" x="620" y="286">/api/health/ready</text>
+        <text class="s" x="284" y="388">On start: prisma migrate deploy → node dist/index.js · SIGTERM drains and exits</text>
+
+        <path class="a" d="M584 327 H826"/>
+        <text class="s" x="705" y="318" text-anchor="middle">pooled connection</text>
+
+        <rect class="b hlb" x="826" y="262" width="140" height="130" rx="18"/>
+        <text class="t" x="896" y="298" text-anchor="middle">Neon Postgres</text>
+        <text class="s" x="896" y="320" text-anchor="middle">production branch</text>
+        <text class="s" x="896" y="338" text-anchor="middle">User · Category</text>
+        <text class="s" x="896" y="356" text-anchor="middle">Expense</text>
+        <text class="s" x="896" y="378" text-anchor="middle">(dev branch for tests)</text>
+      </svg>
+      <figcaption>Request path inside the container, top to bottom. Everything that is not <code>/api/*</code> is served as the React app, so refreshing on <code>/expenses</code> works.</figcaption>
+    </figure>
+  </div>
+
+  <h3 style="margin:28px 0 12px">Repository layout</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Folder</th><th>Contents</th><th>Why separate</th></tr>
+    <tr><td><code>client/</code></td><td>React app: pages, components, <code>lib/</code> (API hooks, theme, auth, money helpers)</td><td>Own build, own dependencies, deploys as static files inside the image</td></tr>
+    <tr><td><code>server/</code></td><td><code>src/modules/&lt;feature&gt;/</code> (routes, schemas, service, tests), <code>openapi/</code>, Prisma schema and migrations</td><td>One folder per feature keeps changes local and tests next to the code</td></tr>
+    <tr><td><code>e2e/</code></td><td>Playwright tests, two run modes, screenshot helpers</td><td>Tests the whole system from outside, with its own tooling</td></tr>
+    <tr><td><code>docs/</code></td><td>Decision log, deployment guide, screenshots, this page</td><td>Explains the <em>why</em>, which code cannot</td></tr>
+    <tr><td>root</td><td><code>Dockerfile</code>, <code>render.yaml</code>, <code>.github/workflows/ci.yml</code></td><td>Delivery config belongs to the whole repo, not one package</td></tr>
+  </table></div>
+</section>
+
+<!-- ============================ LIFECYCLE ============================ -->
+<section id="lifecycle">
+  <h2 class="sec">One request, end to end</h2>
+  <p class="sec-sub">What happens when a user adds an expense: this touches almost every component, which makes it a good way to tell the story of the project.</p>
+  <ol class="steps">
+    <li><div><b>Input is parsed without floats.</b> The form turns <code>"1234.56"</code> into <code>123456</code> cents with a regex and integer maths (<code>client/src/lib/money.ts</code>), because <code>19.99 * 100</code> is <code>1998.9999999999998</code> in JavaScript.</div></li>
+    <li><div><b>A TanStack Query mutation sends it.</b> <code>useSaveExpense</code> calls <code>POST /api/expenses</code> through the axios instance. The category shown in the dropdown is derived, so what you see is always what is submitted.</div></li>
+    <li><div><b>The browser attaches the session cookie by itself.</b> It is httpOnly, so no script (including an injected one) can read or steal it.</div></li>
+    <li><div><b>Express middleware runs.</b> pino-http starts a request log (cookies redacted), helmet adds security headers, the body is parsed as JSON, cookies are parsed.</div></li>
+    <li><div><b><code>requireAuth</code> verifies the JWT</b> from the cookie and sets <code>req.userId</code>. No valid token means a <code>401</code> before any business code runs.</div></li>
+    <li><div><b>Zod validates the body</b> (<code>createExpenseSchema</code>): positive integer cents, UUID category, an ISO date string (not <code>null</code> or <code>0</code>), a 3-letter currency. Failures become a <code>400</code> with per-field details.</div></li>
+    <li><div><b>The service checks ownership.</b> <code>findFirst({ id: categoryId, userId })</code>: a category that belongs to someone else is rejected, so a user cannot attach data to another user's records.</div></li>
+    <li><div><b>Prisma inserts the row</b> and returns exactly the fields the API promises, including the category's name and colour.</div></li>
+    <li><div><b>The response is <code>201 { expense }</code>.</b> That shape is documented in OpenAPI and checked against the real response by a contract test.</div></li>
+    <li><div><b>The cache is invalidated.</b> The mutation invalidates <code>['expenses']</code> and <code>['analytics']</code>, so the list and the dashboard refetch and show the new total without a page reload.</div></li>
+    <li><div><b>The dashboard is computed in the database.</b> Totals, per-category shares and the monthly series are <code>GROUP BY</code> / <code>generate_series</code> queries, so only a few rows travel back, never every expense.</div></li>
+  </ol>
+</section>
+
+<!-- ============================ FRONTEND ============================ -->
+<section id="frontend">
+  <h2 class="sec">Frontend</h2>
+  <p class="sec-sub">A single-page app in <code>client/</code>. The guiding idea: keep server data in a cache that knows how to refresh itself, and keep every colour in a token so two themes stay consistent.</p>
+  <div class="grid">
+
+    <article class="comp fe">
+      <header><h3>React <span class="ver">19.3</span></h3><span class="chip">Frontend</span></header>
+      <dl>
+        <dt>What</dt><dd>Component-based UI library using hooks.</dd>
+        <dt>Why</dt><dd>The industry default for product teams, with a huge ecosystem and strong hiring signal. Components map directly onto the design (cards, pills, modal).</dd>
+        <dt>Instead of</dt><dd>Next.js: no server rendering is needed for an authenticated dashboard, and a separate API keeps the layers clear.</dd>
+        <dt>Where</dt><dd><code>client/src/</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>TypeScript <span class="ver">7.0, strict</span></h3><span class="chip">All packages</span></header>
+      <dl>
+        <dt>What</dt><dd>Typed JavaScript, checked in CI (<code>tsc</code>) in all three packages.</dd>
+        <dt>Why</dt><dd>API shapes are written once as types; renaming a field breaks the build instead of production. Strict mode forbids implicit <code>any</code>.</dd>
+        <dt>Where</dt><dd><code>client/src/lib/api.ts</code> holds the shared response types.</dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>Vite <span class="ver">8.4</span></h3><span class="chip">Tooling</span></header>
+      <dl>
+        <dt>What</dt><dd>Dev server and production bundler.</dd>
+        <dt>Why</dt><dd>Instant hot reload while developing; production builds are fingerprinted and code-split. In development it proxies <code>/api</code> to the API, so the cookie stays same-origin with no CORS setup.</dd>
+        <dt>Also</dt><dd><code>vite preview</code> serves the production build for the end-to-end tests.</dd>
+        <dt>Where</dt><dd><code>client/vite.config.ts</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>Tailwind CSS <span class="ver">4.3</span></h3><span class="chip">Styling</span></header>
+      <dl>
+        <dt>What</dt><dd>Utility-first CSS, with design tokens as CSS variables.</dd>
+        <dt>Why</dt><dd>Fast to build a consistent UI with no runtime cost. Every colour comes from a token (<code>--bg</code>, <code>--surface</code>, <code>--fg</code>, <code>--muted</code>…), so light and dark mode are one switch, never duplicated styles.</dd>
+        <dt>Instead of</dt><dd>CSS-in-JS: adds a runtime and complicates a strict CSP.</dd>
+        <dt>Where</dt><dd><code>client/src/index.css</code>, <code>components/ui.tsx</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>TanStack Query <span class="ver">5.108</span></h3><span class="chip">Server state</span></header>
+      <dl>
+        <dt>What</dt><dd>Fetching, caching and invalidating data from the API.</dd>
+        <dt>Why</dt><dd>API data is <em>server state</em>, not app state. Query keys let a single mutation refresh every affected screen; <code>useInfiniteQuery</code> powers “Load more” using the server's cursor; duplicate requests are shared.</dd>
+        <dt>Instead of</dt><dd>Redux: would mean hand-written loading, error and refresh logic for data that already lives on the server.</dd>
+        <dt>Where</dt><dd><code>client/src/lib/queries.ts</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>React Router <span class="ver">7.18</span></h3><span class="chip">Routing</span></header>
+      <dl>
+        <dt>What</dt><dd>Client-side routes, a route guard, lazy-loaded pages.</dd>
+        <dt>Why</dt><dd><code>RequireAuth</code> redirects logged-out visitors; each page is loaded on demand, so the login screen does not download the charting library (main bundle 881 kB → 450 kB, charts isolated in the Dashboard chunk).</dd>
+        <dt>Where</dt><dd><code>client/src/App.tsx</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>Recharts <span class="ver">3.11</span></h3><span class="chip">Charts</span></header>
+      <dl>
+        <dt>What</dt><dd>Declarative chart components (the 6-month bar chart).</dd>
+        <dt>Why</dt><dd>Composes like the rest of the UI and reads theme tokens (<code>var(--line)</code>), so the chart follows light/dark automatically.</dd>
+        <dt>Where</dt><dd><code>client/src/pages/Dashboard.tsx</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>axios <span class="ver">1.21</span></h3><span class="chip">HTTP</span></header>
+      <dl>
+        <dt>What</dt><dd>One configured HTTP client (<code>baseURL: /api</code>, <code>withCredentials</code>).</dd>
+        <dt>Why</dt><dd>A single place for the base URL and cookie handling, and an <code>errorMessage()</code> helper that turns the API's error shape (including field details) into readable text.</dd>
+        <dt>Where</dt><dd><code>client/src/lib/api.ts</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>Zod on the client <span class="ver">4.6</span></h3><span class="chip">Validation</span></header>
+      <dl>
+        <dt>What</dt><dd>The login/register form validates before sending.</dd>
+        <dt>Why</dt><dd>Instant feedback without a round trip. The server still validates everything: the client is a convenience, never the authority.</dd>
+        <dt>Where</dt><dd><code>client/src/pages/AuthPage.tsx</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>Theme system</h3><span class="chip">UX</span></header>
+      <dl>
+        <dt>What</dt><dd>Light and dark mode with a saved choice, defaulting to the OS setting.</dd>
+        <dt>Why</dt><dd>A tiny external script (<code>theme-init.js</code>) sets the class before first paint, so there is no flash. It is a separate file, not inline, because the production Content-Security-Policy forbids inline scripts.</dd>
+        <dt>Where</dt><dd><code>client/public/theme-init.js</code>, <code>lib/theme.tsx</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>Money &amp; date helpers</h3><span class="chip">Correctness</span></header>
+      <dl>
+        <dt>What</dt><dd><code>parseAmountToCents</code>, <code>formatMoney</code>, <code>formatDate</code>.</dd>
+        <dt>Why</dt><dd>Amounts are integers everywhere except the input and display edge. Dates are stored as UTC midnight, so they are formatted in UTC: otherwise a user west of UTC would see the previous day.</dd>
+        <dt>Where</dt><dd><code>client/src/lib/money.ts</code> (unit tested)</dd>
+      </dl>
+    </article>
+
+    <article class="comp fe">
+      <header><h3>Accessibility basics</h3><span class="chip">UX</span></header>
+      <dl>
+        <dt>What</dt><dd>Labelled controls, roles (<code>dialog</code>, <code>region</code>, <code>alert</code>), Escape closes the modal, <code>prefers-reduced-motion</code> respected.</dd>
+        <dt>Why</dt><dd>Correct semantics help real users, and they are what the end-to-end tests select on, so the tests also guard the accessibility tree.</dd>
+      </dl>
+    </article>
+  </div>
+</section>
+
+<!-- ============================ BACKEND ============================ -->
+<section id="backend">
+  <h2 class="sec">Backend</h2>
+  <p class="sec-sub">An Express API in <code>server/</code> with an explicit layering: <strong>routes</strong> validate input and call <strong>services</strong>; only services touch the database. Errors are thrown, not returned, and one handler renders them all.</p>
+  <div class="grid">
+
+    <article class="comp be">
+      <header><h3>Node.js <span class="ver">24</span> + ESM</h3><span class="chip">Runtime</span></header>
+      <dl>
+        <dt>What</dt><dd>TypeScript compiled to ES modules (<code>NodeNext</code>); <code>tsx</code> runs it directly in development.</dd>
+        <dt>Why</dt><dd>One language across client, server and tests, with shared mental models. Production runs the compiled output, so there is no TypeScript runtime in the image.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>Express <span class="ver">5.3</span></h3><span class="chip">Framework</span></header>
+      <dl>
+        <dt>What</dt><dd>Minimal HTTP framework with a middleware pipeline.</dd>
+        <dt>Why</dt><dd>Version 5 forwards errors from <code>async</code> handlers automatically, so handlers can simply <code>throw</code>. Small surface, every concept is visible.</dd>
+        <dt>Instead of</dt><dd>NestJS/Fastify: more structure or speed than this project needs; the layering here is explicit instead.</dd>
+        <dt>Where</dt><dd><code>server/src/app.ts</code> (<code>createApp()</code> builds the app without listening, so tests import it directly)</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>Feature modules</h3><span class="chip">Structure</span></header>
+      <dl>
+        <dt>What</dt><dd><code>modules/&lt;feature&gt;/</code> with <code>.routes</code>, <code>.schemas</code>, <code>.service</code>, <code>.test</code>.</dd>
+        <dt>Why</dt><dd>A change to “expenses” touches one folder. Services contain the rules and are easy to test; routes stay thin.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>Zod <span class="ver">4.6</span></h3><span class="chip">Validation</span></header>
+      <dl>
+        <dt>What</dt><dd>Schemas for request bodies, queries and params.</dd>
+        <dt>Why</dt><dd>One schema gives runtime validation, TypeScript types <em>and</em> the OpenAPI documentation. Unknown fields are stripped, which blocks mass-assignment. Strict helpers (<code>isoDateInput</code>, <code>currencyCode</code>) live in <code>lib/validators.ts</code>.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>Prisma <span class="ver">6.19</span></h3><span class="chip">ORM</span></header>
+      <dl>
+        <dt>What</dt><dd>Typed database client and migration tool.</dd>
+        <dt>Why</dt><dd>Queries are type-checked against the schema; migrations are versioned SQL files in the repo. For analytics it steps aside: <code>$queryRaw</code> with <code>Prisma.sql</code> parameters, because aggregation is clearer and faster in SQL.</dd>
+        <dt>Instead of</dt><dd>Drizzle/TypeORM/Knex: Prisma's schema file and generated types were the quickest path to a typed, migrated database.</dd>
+        <dt>Where</dt><dd><code>server/prisma/schema.prisma</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>JWT in an httpOnly cookie</h3><span class="chip">Auth</span></header>
+      <dl>
+        <dt>What</dt><dd><code>jsonwebtoken</code> signs a 7-day token stored in an httpOnly, <code>SameSite=Lax</code> cookie (<code>Secure</code> in production).</dd>
+        <dt>Why</dt><dd>JavaScript cannot read the cookie, so an XSS bug cannot exfiltrate the session; <code>SameSite=Lax</code> blocks cross-site form posts (CSRF). Stateless, so there is no session table to scale.</dd>
+        <dt>Instead of</dt><dd><code>localStorage</code> tokens: readable by any injected script.</dd>
+        <dt>Cost</dt><dd>A stateless token cannot be revoked before it expires (see limits).</dd>
+        <dt>Where</dt><dd><code>middleware/auth.ts</code>, <code>modules/auth/</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>bcryptjs <span class="ver">3.0</span></h3><span class="chip">Passwords</span></header>
+      <dl>
+        <dt>What</dt><dd>Password hashing, 12 rounds, passwords capped at 72 characters (bcrypt's limit).</dd>
+        <dt>Why</dt><dd>A deliberately slow, salted hash: a stolen database does not reveal passwords and brute-forcing is expensive. A dummy hash is compared for unknown emails so login timing does not reveal which accounts exist.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>helmet <span class="ver">8.3</span> + CORS</h3><span class="chip">HTTP security</span></header>
+      <dl>
+        <dt>What</dt><dd>Security headers, including a strict Content-Security-Policy (<code>script-src 'self'</code>).</dd>
+        <dt>Why</dt><dd>Defence in depth against XSS, clickjacking and MIME sniffing. CORS is only relevant in development; in production there is a single origin.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>express-rate-limit <span class="ver">8.7</span></h3><span class="chip">Abuse control</span></header>
+      <dl>
+        <dt>What</dt><dd>20 register/login attempts per 15 minutes per client.</dd>
+        <dt>Why</dt><dd>Slows credential stuffing. It needs the real client IP, hence <code>trust proxy = 1</code> behind Render: verified with 20 requests from one IP (then 429) versus 22 different IPs (never blocked).</dd>
+        <dt>Cost</dt><dd>The counter lives in memory per instance; multiple instances would need Redis.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>pino + pino-http <span class="ver">10.4 / 11.0</span></h3><span class="chip">Logging</span></header>
+      <dl>
+        <dt>What</dt><dd>Structured JSON logs, one object per line.</dd>
+        <dt>Why</dt><dd>Searchable on the host. Cookies, auth headers and Set-Cookie values are redacted (tested), and the health probe is not logged so it does not drown real traffic.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>Central error handling</h3><span class="chip">Reliability</span></header>
+      <dl>
+        <dt>What</dt><dd><code>AppError(status, message, code)</code> plus one handler.</dd>
+        <dt>Why</dt><dd>Every failure has the same shape: <code>{ error: { code, message, details? } }</code>. Unexpected errors return a generic 500 and are logged server-side: internals never reach the client (tested with a simulated database error).</dd>
+        <dt>Where</dt><dd><code>server/src/errors.ts</code></dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>Validated configuration</h3><span class="chip">Operations</span></header>
+      <dl>
+        <dt>What</dt><dd><code>config.ts</code> parses environment variables once with Zod.</dd>
+        <dt>Why</dt><dd>Development gets defaults; production gets none. The app refuses to start if <code>DATABASE_URL</code> is missing or <code>JWT_SECRET</code> is short or is the development default, so a bad deploy fails loudly instead of running insecurely.</dd>
+      </dl>
+    </article>
+
+    <article class="comp be">
+      <header><h3>Health probes &amp; graceful shutdown</h3><span class="chip">Operations</span></header>
+      <dl>
+        <dt>What</dt><dd><code>/api/health</code> (alive) and <code>/api/health/ready</code> (database reachable); a SIGTERM handler.</dd>
+        <dt>Why</dt><dd>Liveness is dependency-free, so a database blip never causes a restart loop; readiness proves the database works. On every deploy the host sends SIGTERM and the app finishes in-flight requests, closes the database pool and exits cleanly.</dd>
+      </dl>
+    </article>
+  </div>
+</section>
+
+<!-- ============================ DATABASE ============================ -->
+<section id="data">
+  <h2 class="sec">Database</h2>
+  <p class="sec-sub">PostgreSQL on <strong>Neon</strong> (serverless Postgres). Money and reporting are relational problems (users own categories and expenses; totals are group-bys), which is why SQL fits better than a document store.</p>
+  <div class="grid">
+    <article class="comp db">
+      <header><h3>Schema</h3><span class="chip">Model</span></header>
+      <dl>
+        <dt>Tables</dt><dd><code>User</code> (unique email, password hash) → <code>Category</code> (unique per user, has a colour) and <code>Expense</code> (amount, currency, date, note, category).</dd>
+        <dt>Why</dt><dd>UUID ids are not guessable. <code>onDelete: Cascade</code> from User so deleting an account removes its data; the Expense → Category link is <em>restricted</em>, so a category with history cannot be deleted by accident.</dd>
+        <dt>Where</dt><dd><code>server/prisma/schema.prisma</code></dd>
+      </dl>
+    </article>
+    <article class="comp db">
+      <header><h3>Money as integer cents</h3><span class="chip">Correctness</span></header>
+      <dl>
+        <dt>What</dt><dd><code>amountCents Int</code> + a <code>currency</code> code.</dd>
+        <dt>Why</dt><dd>Floats cannot represent most decimals exactly, so totals would drift. Integers are exact; formatting happens only at the edge.</dd>
+      </dl>
+    </article>
+    <article class="comp db">
+      <header><h3>Composite indexes</h3><span class="chip">Performance</span></header>
+      <dl>
+        <dt>What</dt><dd><code>(userId, date DESC)</code> and <code>(userId, categoryId, date)</code>.</dd>
+        <dt>Why</dt><dd>They match the real queries: “my newest expenses” and “my expenses in a category over a date range”. The first also serves the keyset pagination condition directly.</dd>
+      </dl>
+    </article>
+    <article class="comp db">
+      <header><h3>Migrations</h3><span class="chip">Change control</span></header>
+      <dl>
+        <dt>What</dt><dd>Versioned SQL in <code>server/prisma/migrations/</code> (<code>init</code>, <code>category_color</code>).</dd>
+        <dt>Why</dt><dd>The repo is the source of truth for the schema. The container runs <code>prisma migrate deploy</code> before starting, so code and schema always ship together. CI proves migrations apply to an empty database.</dd>
+        <dt>Cost</dt><dd>Forward-only: rollbacks need backward-compatible changes (add first, remove later).</dd>
+      </dl>
+    </article>
+    <article class="comp db">
+      <header><h3>Pooled vs direct connections</h3><span class="chip">Neon</span></header>
+      <dl>
+        <dt>What</dt><dd><code>DATABASE_URL</code> (pooled, for the app) and <code>DIRECT_URL</code> (direct, for migrations).</dd>
+        <dt>Why</dt><dd>The pooler multiplexes many app connections cheaply; schema changes need a real session, which a pooler can break.</dd>
+      </dl>
+    </article>
+    <article class="comp db">
+      <header><h3>Separate dev and production branches</h3><span class="chip">Isolation</span></header>
+      <dl>
+        <dt>What</dt><dd>Neon branches: <code>dev</code> for local work and tests, <code>production</code> for the live app.</dd>
+        <dt>Why</dt><dd>The test suites create and delete rows; production data must never share a database with tests. Connection strings live only in <code>.env</code> (gitignored) and the Render dashboard.</dd>
+      </dl>
+    </article>
+    <article class="comp db">
+      <header><h3>SQL aggregation</h3><span class="chip">Analytics</span></header>
+      <dl>
+        <dt>What</dt><dd><code>SUM/COUNT … GROUP BY</code>; a <code>generate_series</code> left join for the monthly chart.</dd>
+        <dt>Why</dt><dd>The database returns a handful of rows instead of the server loading every expense. <code>generate_series</code> makes months with no spending come back as zero, so the chart never has gaps. Values are bound parameters, so there is no SQL injection.</dd>
+        <dt>Where</dt><dd><code>server/src/modules/analytics/analytics.service.ts</code></dd>
+      </dl>
+    </article>
+  </div>
+</section>
+
+<!-- ============================ PATTERNS ============================ -->
+<section id="patterns">
+  <h2 class="sec">Design patterns worth explaining</h2>
+  <p class="sec-sub">The decisions that are most useful to talk through in a design discussion. Each one has a longer write-up in <code>docs/decisions.md</code>.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Pattern</th><th>What it is here</th><th>Why, and the trade-off</th></tr>
+    <tr><td><b>Keyset (cursor) pagination</b></td><td>Order by <code>(date DESC, id DESC)</code>; the cursor encodes the last row's date and id; fetch <code>limit + 1</code> rows to know whether a next page exists.</td><td><code>OFFSET</code> scans and discards rows (slow on deep pages) and skips or repeats rows when data changes while scrolling. Keyset stays fast and stable. Cost: no jump-to-page-N, which infinite scroll does not need.</td></tr>
+    <tr><td><b>Ownership inside the query</b></td><td><code>updateMany/deleteMany({ where: { id, userId } })</code>; client-supplied foreign keys are verified to belong to the caller.</td><td>The check and the write are one atomic statement: no check-then-act race. Closes IDOR holes, including through a foreign key.</td></tr>
+    <tr><td><b>404, not 403, for other users' data</b></td><td>Another user's expense behaves exactly like a missing one.</td><td>Attackers cannot probe which ids exist.</td></tr>
+    <tr><td><b>Unique constraint as the source of truth</b></td><td>Duplicate email/category → catch the database error, return 409.</td><td>Check-then-insert races under concurrent sign-ups; the index cannot.</td></tr>
+    <tr><td><b>Delete guard on categories</b></td><td>Explicit count first for a clean 409, with the foreign-key RESTRICT as the backstop.</td><td>Silently deleting financial history is worse than refusing.</td></tr>
+    <tr><td><b>Strict input at the boundary</b></td><td>Dates must be ISO strings; currency exactly three letters; money positive integers.</td><td>Coercion is convenient but is a validation bypass on untrusted input (see the bug stories).</td></tr>
+    <tr><td><b>Cache invalidation by key</b></td><td>Any expense mutation invalidates <code>['expenses']</code> and <code>['analytics']</code>; login/logout clears the whole cache.</td><td>Totals derive from the same rows, so they must refresh together; clearing on identity change stops one user's data flashing for the next.</td></tr>
+    <tr><td><b>Single origin</b></td><td>The API also serves the built app.</td><td>No CORS, no cross-site cookie rules, no second deployment to keep in sync. Cost: static files come from Node instead of a CDN.</td></tr>
+  </table></div>
+</section>
+
+<!-- ============================ SECURITY ============================ -->
+<section id="security">
+  <h2 class="sec">Security</h2>
+  <p class="sec-sub">Threat by threat: what could go wrong, what stops it, and where it is enforced. Most rows also have an automated test.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Threat</th><th>Mitigation</th><th>Where</th></tr>
+    <tr><td>Session theft via XSS</td><td>httpOnly cookie (script cannot read it) plus a strict CSP that blocks inline scripts</td><td><code>auth.routes.ts</code>, helmet, <code>theme-init.js</code></td></tr>
+    <tr><td>CSRF</td><td><code>SameSite=Lax</code> cookie; JSON-only API</td><td><code>auth.routes.ts</code></td></tr>
+    <tr><td>Password database leak</td><td>bcrypt, 12 rounds, salted; hashes never leave the server</td><td><code>auth.service.ts</code></td></tr>
+    <tr><td>Brute force / credential stuffing</td><td>Rate limit on register and login; slow hashing</td><td><code>middleware/rateLimit.ts</code></td></tr>
+    <tr><td>Account enumeration</td><td>Identical 401 for wrong password and unknown email, with a dummy hash compare so timing matches</td><td><code>auth.service.ts</code></td></tr>
+    <tr><td>IDOR (reading or changing other users' data)</td><td>Every query scoped by <code>userId</code>; foreign keys verified; 404 for foreign ids</td><td>all services; cross-user tests</td></tr>
+    <tr><td>SQL injection</td><td>Prisma for CRUD; raw SQL only with bound <code>Prisma.sql</code> parameters</td><td><code>analytics.service.ts</code></td></tr>
+    <tr><td>Malformed or hostile input</td><td>Zod at the boundary; unknown fields stripped; strict dates and currency</td><td><code>*.schemas.ts</code>, <code>lib/validators.ts</code></td></tr>
+    <tr><td>Weak or missing secrets in production</td><td>No defaults; boot fails on a short or default <code>JWT_SECRET</code></td><td><code>config.ts</code></td></tr>
+    <tr><td>Secrets in logs or git</td><td>Log redaction (tested); <code>.env</code> gitignored; only <code>.env.example</code> tracked</td><td><code>logger.ts</code>, <code>.gitignore</code></td></tr>
+    <tr><td>Information leakage</td><td>Generic 500 body; details only in server logs</td><td><code>errors.ts</code></td></tr>
+    <tr><td>Path traversal on static files</td><td><code>express.static</code> rooted at the build folder; tested with encoded <code>..</code> paths</td><td><code>app.ts</code>, <code>deployment.test.ts</code></td></tr>
+    <tr><td>Container compromise blast radius</td><td>Slim image, non-root user, <code>.dockerignore</code> keeps secrets out of the build</td><td><code>Dockerfile</code></td></tr>
+  </table></div>
+</section>
+
+<!-- ============================ API ============================ -->
+<section id="api">
+  <h2 class="sec">API &amp; documentation</h2>
+  <p class="sec-sub">The API is documented by code, not by hand, so the documentation cannot quietly go out of date.</p>
+  <div class="grid">
+    <article class="comp be">
+      <header><h3>OpenAPI 3.1 from Zod</h3><span class="chip">Docs</span></header>
+      <dl>
+        <dt>What</dt><dd><code>@asteasolutions/zod-to-openapi</code> builds the spec from the <em>same</em> Zod objects the routes validate with, plus response schemas.</dd>
+        <dt>Why</dt><dd>Documented inputs cannot drift from enforced inputs. The spec is served as JSON (<code>/api/openapi.json</code>) so it can feed Postman or client generators.</dd>
+        <dt>Where</dt><dd><code>server/src/openapi/</code></dd>
+      </dl>
+    </article>
+    <article class="comp be">
+      <header><h3>Swagger UI</h3><span class="chip">Docs</span></header>
+      <dl>
+        <dt>What</dt><dd>Interactive docs at <code>/api/docs/</code>.</dd>
+        <dt>Why</dt><dd>Try endpoints in the browser. It needs inline scripts, so only the two docs routes are mounted before helmet; every API route keeps the strict policy (a test asserts both).</dd>
+      </dl>
+    </article>
+    <article class="comp te">
+      <header><h3>Contract tests</h3><span class="chip">Quality</span></header>
+      <dl>
+        <dt>What</dt><dd>Real responses from every endpoint are parsed against the documented schemas; every documented route is called to prove it exists; the spec is validated as OpenAPI 3.1.</dd>
+        <dt>Why</dt><dd>Docs drift only if CI goes red. Known gap: a brand-new route nobody documented is not detected.</dd>
+      </dl>
+    </article>
+  </div>
+  <h3 style="margin:26px 0 12px">Endpoints</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Area</th><th>Routes</th><th>Notes</th></tr>
+    <tr><td>Auth</td><td><code>POST /api/auth/register|login|logout</code>, <code>GET /api/auth/me</code></td><td>Cookie session; rate limited</td></tr>
+    <tr><td>Categories</td><td><code>GET, POST /api/categories</code>, <code>PATCH, DELETE /:id</code></td><td>Colour auto-assigned (least used first); 409 when in use</td></tr>
+    <tr><td>Expenses</td><td><code>GET, POST /api/expenses</code>, <code>GET, PATCH, DELETE /:id</code></td><td>List: <code>limit</code> (1-100), <code>cursor</code>, <code>categoryId</code>, <code>from</code>, <code>to</code></td></tr>
+    <tr><td>Analytics</td><td><code>GET /api/analytics/summary | by-category | monthly</code></td><td>SQL aggregation; one currency at a time</td></tr>
+    <tr><td>System</td><td><code>GET /api/health</code>, <code>/api/health/ready</code></td><td>Liveness and readiness</td></tr>
+  </table></div>
+</section>
+
+<!-- ============================ TESTING ============================ -->
+<section id="testing">
+  <h2 class="sec">Testing</h2>
+  <p class="sec-sub">Three layers, each catching what the others cannot. All of them run in CI on every push.</p>
+  <div class="grid">
+    <article class="comp te">
+      <header><h3>Server: Vitest + Supertest <span class="ver">63 tests</span></h3><span class="chip">Integration</span></header>
+      <dl>
+        <dt>What</dt><dd>Drives the real Express app against a real PostgreSQL database: auth, CRUD, pagination, isolation, analytics, OpenAPI contracts, deployment behaviour, log redaction.</dd>
+        <dt>Why</dt><dd>Mocking the database would hide exactly the bugs that matter (constraints, SQL, error codes). Each file tags its rows with a random prefix and deletes only those.</dd>
+      </dl>
+    </article>
+    <article class="comp te">
+      <header><h3>Client: Vitest + Testing Library <span class="ver">10 tests</span></h3><span class="chip">Unit / component</span></header>
+      <dl>
+        <dt>What</dt><dd>Money parsing, the theme toggle, and the expense form.</dd>
+        <dt>Why</dt><dd>Fast feedback on pure logic and component behaviour, including a regression test for a real form bug.</dd>
+      </dl>
+    </article>
+    <article class="comp te">
+      <header><h3>End-to-end: Playwright <span class="ver">26 tests</span></h3><span class="chip">System</span></header>
+      <dl>
+        <dt>What</dt><dd>Real Chromium through sign-up, the expense lifecycle (including the dashboard updating), filters, “Load more”, category rules, cross-user isolation, theming, phone layout.</dd>
+        <dt>Two modes</dt><dd>Default: API plus a production build via <code>vite preview</code> (20 tests). <em>Single-origin</em>: one server serving everything, exactly like production, adding 6 deployment tests (deep links, CSP violations, cache headers).</dd>
+        <dt>Why</dt><dd>Only a browser can catch what unit tests cannot: cache invalidation, routing, and a CSP blocking a script.</dd>
+      </dl>
+    </article>
+    <article class="comp te">
+      <header><h3>Proving a test can fail</h3><span class="chip">Practice</span></header>
+      <dl>
+        <dt>What</dt><dd>For each bug fix, the bug is temporarily reintroduced to confirm the test goes red, then restored.</dd>
+        <dt>Why</dt><dd>A test that cannot fail gives false confidence. This caught a lifecycle test that passed even with the bug present (see the stories below).</dd>
+      </dl>
+    </article>
+  </div>
+</section>
+
+<!-- ============================ DEVOPS ============================ -->
+<section id="devops">
+  <h2 class="sec">Delivery &amp; operations</h2>
+  <p class="sec-sub">A push to <code>main</code> is tested four ways; only a fully green commit is deployed.</p>
+  <div class="card">
+    <div class="flow">
+      <div class="step"><b>git push main</b><small>GitHub repository</small></div><span class="arrow">→</span>
+      <div class="step"><b>GitHub Actions: 4 jobs</b><small>Server (typecheck, 63 tests, build) · Client (typecheck, 10 tests, build) · End-to-end (both modes) · Docker (build + smoke test)</small></div><span class="arrow">→</span>
+      <div class="step"><b>All checks pass</b><small><code>autoDeployTrigger: checksPass</code></small></div><span class="arrow">→</span>
+      <div class="step"><b>Render builds the image</b><small>Docker, free plan, Singapore (next to Neon)</small></div><span class="arrow">→</span>
+      <div class="step"><b>Container starts</b><small>migrate deploy → serve → health check → Live</small></div>
+    </div>
+  </div>
+  <div class="grid" style="margin-top:16px">
+    <article class="comp op">
+      <header><h3>Docker (multi-stage)</h3><span class="chip">Packaging</span></header>
+      <dl>
+        <dt>What</dt><dd>Stage 1 builds the client, stage 2 compiles the API, the final stage holds only production dependencies, compiled code and the built app. <code>node:24-slim</code>, non-root, with a healthcheck.</dd>
+        <dt>Why</dt><dd>A small, reproducible image with no build tools or test code. The start command runs migrations, then <code>exec node</code> so Node receives SIGTERM directly.</dd>
+        <dt>Where</dt><dd><code>Dockerfile</code>, <code>.dockerignore</code></dd>
+      </dl>
+    </article>
+    <article class="comp op">
+      <header><h3>Render Blueprint</h3><span class="chip">Hosting</span></header>
+      <dl>
+        <dt>What</dt><dd><code>render.yaml</code> declares the service, region, health path and environment.</dd>
+        <dt>Why</dt><dd>Infrastructure as code: the setup is reviewable and reproducible. Secrets are entered once in the dashboard (<code>sync: false</code>); <code>JWT_SECRET</code> is generated.</dd>
+      </dl>
+    </article>
+    <article class="comp op">
+      <header><h3>GitHub Actions</h3><span class="chip">CI/CD</span></header>
+      <dl>
+        <dt>What</dt><dd>One workflow, four jobs, each with a throwaway Postgres service.</dd>
+        <dt>Why</dt><dd>The Docker job builds the image, runs it exactly as Render does and checks health, the app shell, deep links, security headers, non-root, a real write, refusal to boot with a weak secret, and clean SIGTERM shutdown. This is the only place graceful shutdown can be tested (Windows does not deliver SIGTERM).</dd>
+        <dt>Where</dt><dd><code>.github/workflows/ci.yml</code></dd>
+      </dl>
+    </article>
+    <article class="comp op">
+      <header><h3>Observability</h3><span class="chip">Operations</span></header>
+      <dl>
+        <dt>What</dt><dd>JSON logs with request ids, liveness vs readiness probes, structured errors.</dd>
+        <dt>Why</dt><dd>When something fails in production, the logs say which request and why, without leaking credentials.</dd>
+      </dl>
+    </article>
+  </div>
+</section>
+
+<!-- ============================ STORIES ============================ -->
+<section id="stories">
+  <h2 class="sec">Bugs found and lessons</h2>
+  <p class="sec-sub">Real problems this project surfaced, and how they were caught. These are the most honest and useful parts of the write-up.</p>
+  <div class="two">
+    <div class="story"><span class="pill">e2e test</span><h3>The form that submitted an empty category</h3>
+      <p>If the Add Expense modal opened before categories loaded, the dropdown <em>displayed</em> the first category while the state stayed empty, so submit sent no id and the API answered “Invalid UUID”.</p>
+      <p class="found">Fix: render the form only after categories load, and derive the selected id. Lesson: what a control shows and what state holds can silently differ.</p></div>
+    <div class="story"><span class="pill">API docs</span><h3>A date of <code>null</code> became 1970</h3>
+      <p><code>z.coerce.date()</code> runs <code>new Date(x)</code> on anything, so <code>null</code>, <code>0</code>, <code>true</code> were accepted as 1970-01-01. Generating the OpenAPI spec showed the field typed as “string or null”.</p>
+      <p class="found">Fix: require an ISO date string first. Lesson: coercion is a validation bypass on untrusted input.</p></div>
+    <div class="story"><span class="pill">code review</span><h3>One bad currency could crash the dashboard</h3>
+      <p>Any 3 characters (even <code>"123"</code>) were accepted, but the client formats money with <code>Intl.NumberFormat</code>, which throws on a malformed code.</p>
+      <p class="found">Fix: exactly three letters, upper-cased. Lesson: validate against how the data will be <em>used</em>, not just stored.</p></div>
+    <div class="story"><span class="pill">unit test</span><h3>The dev secret passed the length check</h3>
+      <p>The development default <code>JWT_SECRET</code> is exactly 32 characters, so a “min 32” production rule would have accepted it.</p>
+      <p class="found">Fix: explicit refusal of the default value. Lesson: a test of the rule exposed the gap in the rule.</p></div>
+    <div class="story"><span class="pill">e2e test</span><h3>An inline script that only breaks in production</h3>
+      <p>The theme bootstrap was inline; the strict production CSP would have blocked it, silently breaking the theme but never in development.</p>
+      <p class="found">Fix: external <code>theme-init.js</code>; browser tests fail on any CSP violation. Lesson: test the deployed shape, not just the dev server.</p></div>
+    <div class="story"><span class="pill">test review</span><h3>A test that passed with the bug in</h3>
+      <p>Creating a category in the UI also refreshed the dashboard cache, masking a deliberately broken invalidation in the expense mutation.</p>
+      <p class="found">Fix: set the category up through the API. Lesson: prove a test can fail by reintroducing the bug.</p></div>
+    <div class="story"><span class="pill">flaky suite</span><h3>Cold dev server, flaky tests</h3>
+      <p>Eight parallel browsers hitting a freshly started Vite dev server timed out on lazy routes (7 of 20 tests), but only on a cold cache.</p>
+      <p class="found">Fix: run end-to-end against the production build via <code>vite preview</code>: faster and it tests what ships.</p></div>
+    <div class="story"><span class="pill">database</span><h3>Foreign-key error with an unexpected type</h3>
+      <p>Deleting a category with expenses returned a 500: Postgres code <code>23001</code> surfaced in Prisma as an <em>unknown</em> error, not <code>P2003</code>.</p>
+      <p class="found">Fix: an explicit pre-check plus mapping both error forms to 409. Lesson: integration tests find driver quirks mocks hide.</p></div>
+    <div class="story"><span class="pill">build</span><h3>Tests shipped in the production build</h3>
+      <p><code>tsc</code> compiled <code>*.test.ts</code> into <code>dist/</code>.</p>
+      <p class="found">Fix: a build-only tsconfig that excludes tests; type-checking still covers them.</p></div>
+    <div class="story"><span class="pill">design</span><h3>Colliding category colours</h3>
+      <p>Hashing the category name into a six-colour palette gave three categories the same colour in the chart.</p>
+      <p class="found">Fix: store a colour per category, assigned as the least-used palette colour.</p></div>
+  </div>
+</section>
+
+<!-- ============================ LIMITS ============================ -->
+<section id="limits">
+  <h2 class="sec">Known limits and next steps</h2>
+  <p class="sec-sub">Trade-offs made on purpose, stated plainly. Knowing the limits of a design is part of understanding it.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Limit</th><th>Why it is acceptable now</th><th>What would change it</th></tr>
+    <tr><td>Rate-limit counters are in memory</td><td>One instance runs</td><td>Several instances → a Redis-backed store</td></tr>
+    <tr><td>JWTs cannot be revoked before 7 days</td><td>Simple and stateless; logout clears the cookie</td><td>Short-lived access token + revocable refresh token table</td></tr>
+    <tr><td>No password reset or email verification</td><td>Out of scope for the portfolio MVP</td><td>An email provider and signed one-time tokens</td></tr>
+    <tr><td>Analytics are single-currency</td><td>Summing INR and USD is meaningless</td><td>Stored FX rates per date</td></tr>
+    <tr><td>Static files served by Node</td><td>Low traffic; one origin keeps cookies simple</td><td>A CDN in front of the container</td></tr>
+    <tr><td>Free-tier cold starts (~50 s after idle)</td><td>Free hosting</td><td>A paid instance, or an uptime monitor pinging <code>/api/health</code></td></tr>
+    <tr><td>New undocumented routes are not auto-detected</td><td>Contract tests cover documented routes</td><td>A router-introspection test</td></tr>
+    <tr><td>Migrations are forward-only</td><td>Standard for Prisma; fine with expand-then-contract changes</td><td>Staged rollouts and backward-compatible schema changes</td></tr>
+  </table></div>
+  <div class="note"><b>Roadmap:</b> budgets with alerts, recurring expenses, CSV import/export, idempotency keys on create, error tracking and uptime monitoring.</div>
+</section>
+
+<p class="empty" id="empty">No components match your filter.</p>
+
+<footer>
+  Generated from the project's own files and decision log: <code>docs/decisions.md</code> and <code>docs/deployment.md</code> go deeper.
+  Test counts and versions reflect the repository at the time of writing.
+</footer>
+</main>
+</div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+
+    // Theme toggle (remembered per browser)
+    var btn = document.getElementById('theme');
+    function label() { btn.textContent = root.getAttribute('data-theme') === 'dark' ? 'Light mode' : 'Dark mode'; }
+    label();
+    btn.addEventListener('click', function () {
+      var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('tov-theme', next); } catch (e) {}
+      label();
+    });
+
+    // Filter components / table rows / stories by text; hide sections with no matches
+    var q = document.getElementById('q'), empty = document.getElementById('empty');
+    var sections = [].slice.call(document.querySelectorAll('main section'));
+    q.addEventListener('input', function () {
+      var term = q.value.trim().toLowerCase(), anyVisible = false;
+      sections.forEach(function (s) {
+        var items = [].slice.call(s.querySelectorAll('.comp, .story, ol.steps li, tr:not(:first-child)'));
+        var shown = 0;
+        items.forEach(function (el) {
+          var hit = !term || el.textContent.toLowerCase().indexOf(term) !== -1;
+          el.style.display = hit ? '' : 'none';
+          if (hit) shown++;
+        });
+        var hide = term && shown === 0;
+        s.style.display = hide ? 'none' : '';
+        if (!hide) anyVisible = true;
+      });
+      document.getElementById('overview').style.display = term ? 'none' : '';
+      empty.style.display = term && !anyVisible ? 'block' : 'none';
+    });
+
+    // Highlight the current section in the contents list
+    var links = {};
+    [].forEach.call(document.querySelectorAll('nav.toc a'), function (a) { links[a.getAttribute('href').slice(1)] = a; });
+    if ('IntersectionObserver' in window) {
+      var obs = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (e.isIntersecting && links[e.target.id]) {
+            Object.keys(links).forEach(function (k) { links[k].classList.remove('active'); });
+            links[e.target.id].classList.add('active');
+          }
+        });
+      }, { rootMargin: '-20% 0px -70% 0px' });
+      Object.keys(links).forEach(function (id) { var el = document.getElementById(id); if (el) obs.observe(el); });
+    }
+  })();
+</script>
+</body>
+</html>

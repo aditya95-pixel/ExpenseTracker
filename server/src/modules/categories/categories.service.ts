@@ -2,7 +2,12 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../db.js';
 import { AppError } from '../../errors.js';
 
-const select = { id: true, name: true, color: true } as const;
+const select = {
+  id: true,
+  name: true,
+  color: true,
+  subcategories: { select: { id: true, name: true }, orderBy: { name: 'asc' } },
+} as const;
 
 // Keep in sync with ACCENTS in client/src/lib/colors.ts.
 export const PALETTE = ['#f43f5e', '#3b82f6', '#8b5cf6', '#06b6d4', '#f59e0b', '#10b981'] as const;
@@ -48,6 +53,52 @@ export async function remove(userId: string, id: string) {
   } catch (e) {
     throw mapError(e);
   }
+}
+
+// ---- Subcategories ---------------------------------------------------------------------------
+// Ownership comes from the parent category, so every lookup filters on `category: { userId }`.
+const subSelect = { id: true, name: true } as const;
+const subNotFound = () => new AppError(404, 'Subcategory not found', 'NOT_FOUND');
+const subInUse = () => new AppError(409, 'Subcategory still has expenses', 'SUBCATEGORY_IN_USE');
+
+export async function createSub(userId: string, categoryId: string, name: string) {
+  const owned = await prisma.category.findFirst({ where: { id: categoryId, userId }, select: { id: true } });
+  if (!owned) throw notFound();
+  try {
+    return await prisma.subcategory.create({ data: { categoryId, name }, select: subSelect });
+  } catch (e) {
+    throw mapSubError(e);
+  }
+}
+
+export async function renameSub(userId: string, categoryId: string, id: string, name: string) {
+  try {
+    const { count } = await prisma.subcategory.updateMany({ where: { id, categoryId, category: { userId } }, data: { name } });
+    if (count === 0) throw subNotFound();
+    return await prisma.subcategory.findUniqueOrThrow({ where: { id }, select: subSelect });
+  } catch (e) {
+    throw mapSubError(e);
+  }
+}
+
+export async function removeSub(userId: string, categoryId: string, id: string) {
+  try {
+    const owned = await prisma.subcategory.findFirst({ where: { id, categoryId, category: { userId } }, select: { id: true } });
+    if (!owned) throw subNotFound();
+    if ((await prisma.expense.count({ where: { subcategoryId: id } })) > 0) throw subInUse();
+    await prisma.subcategory.deleteMany({ where: { id, categoryId, category: { userId } } });
+  } catch (e) {
+    throw mapSubError(e);
+  }
+}
+
+function mapSubError(e: unknown) {
+  if (e instanceof Prisma.PrismaClientKnownRequestError) {
+    if (e.code === 'P2002') return new AppError(409, 'Subcategory name already exists in this category', 'SUBCATEGORY_EXISTS');
+    if (e.code === 'P2003') return subInUse();
+  }
+  if (e instanceof Prisma.PrismaClientUnknownRequestError && e.message.includes('23001')) return subInUse();
+  return e;
 }
 
 const notFound = () => new AppError(404, 'Category not found', 'NOT_FOUND');

@@ -1,13 +1,14 @@
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 import { credentialsSchema } from '../modules/auth/auth.schemas.js';
-import { categorySchema, idParam } from '../modules/categories/categories.schemas.js';
+import { categorySchema, idParam, subcategorySchema, subIdParam } from '../modules/categories/categories.schemas.js';
 import { createExpenseSchema, listQuerySchema, updateExpenseSchema } from '../modules/expenses/expenses.schemas.js';
 import { monthlyQuerySchema, rangeQuerySchema } from '../modules/analytics/analytics.schemas.js';
 import {
   CategoryEnvelope,
   CategoryListEnvelope,
   CategoryTotalsSchema,
+  SubcategoryEnvelope,
   ErrorSchema,
   ExpenseEnvelope,
   ExpensePageSchema,
@@ -26,10 +27,10 @@ registry.registerComponent('securitySchemes', 'cookieAuth', { type: 'apiKey', in
 const json = <T extends z.ZodType>(schema: T) => ({ 'application/json': { schema } });
 
 const ERRORS = {
-  400: 'Validation failed (`VALIDATION_ERROR`) or a malformed value (e.g. `INVALID_CURSOR`, `INVALID_CATEGORY`).',
+  400: 'Validation failed (`VALIDATION_ERROR`) or a malformed value (e.g. `INVALID_CURSOR`, `INVALID_CATEGORY`, `INVALID_SUBCATEGORY`).',
   401: 'Missing, invalid or expired session (`UNAUTHENTICATED`), or wrong credentials (`INVALID_CREDENTIALS`).',
   404: 'The resource does not exist or belongs to another user (`NOT_FOUND`).',
-  409: 'Conflicts with existing data (`EMAIL_TAKEN`, `CATEGORY_EXISTS`, `CATEGORY_IN_USE`).',
+  409: 'Conflicts with existing data (`EMAIL_TAKEN`, `CATEGORY_EXISTS`, `CATEGORY_IN_USE`, `SUBCATEGORY_EXISTS`, `SUBCATEGORY_IN_USE`).',
   429: 'Too many attempts; try again later (`RATE_LIMITED`).',
 } as const;
 
@@ -151,6 +152,30 @@ route({
   errors: [400, 404, 409],
 });
 
+route({
+  method: 'post', path: '/api/categories/{id}/subcategories', tag: 'Categories',
+  summary: 'Create a subcategory',
+  description: 'Name must be unique within the category (409 `SUBCATEGORY_EXISTS`).',
+  request: { params: idParam, ...body(subcategorySchema) },
+  ok: { status: 201, description: 'Created.', schema: SubcategoryEnvelope },
+  errors: [400, 404, 409],
+});
+route({
+  method: 'patch', path: '/api/categories/{id}/subcategories/{subId}', tag: 'Categories',
+  summary: 'Rename a subcategory',
+  request: { params: subIdParam, ...body(subcategorySchema) },
+  ok: { status: 200, description: 'Renamed.', schema: SubcategoryEnvelope },
+  errors: [400, 404, 409],
+});
+route({
+  method: 'delete', path: '/api/categories/{id}/subcategories/{subId}', tag: 'Categories',
+  summary: 'Delete a subcategory',
+  description: 'Refused with 409 `SUBCATEGORY_IN_USE` while any expense still uses it.',
+  request: { params: subIdParam },
+  ok: { status: 204, description: 'Deleted.' },
+  errors: [400, 404, 409],
+});
+
 // ---- Expenses ----------------------------------------------------------------------------------
 route({
   method: 'get', path: '/api/expenses', tag: 'Expenses',
@@ -165,7 +190,7 @@ route({
 route({
   method: 'post', path: '/api/expenses', tag: 'Expenses',
   summary: 'Create an expense',
-  description: '`categoryId` must belong to the caller. `amountCents` is an integer in minor units.',
+  description: '`categoryId` must belong to the caller. Optional `subcategoryId` must belong to that category (400 `INVALID_SUBCATEGORY`); send `null` on update to clear it. `amountCents` is an integer in minor units.',
   request: body(createExpenseSchema, {
     amountCents: 123456,
     categoryId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',

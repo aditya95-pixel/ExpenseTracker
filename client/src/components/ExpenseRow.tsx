@@ -19,6 +19,7 @@ export function ExpenseRow({ expense, onEdit, onDelete }: Props) {
         <p className="truncate font-semibold">{expense.note || expense.category.name}</p>
         <p className="truncate text-sm text-muted">
           {expense.note ? `${expense.category.name} · ` : ''}
+          {expense.subcategory ? `${expense.subcategory.name} · ` : ''}
           {formatDate(expense.date)}
         </p>
       </div>

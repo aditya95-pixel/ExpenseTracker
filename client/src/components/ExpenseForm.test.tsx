@@ -8,8 +8,16 @@ import { ExpenseForm } from './ExpenseForm';
 const mutateAsync = vi.fn().mockResolvedValue({});
 vi.mock('../lib/queries', () => ({ useSaveExpense: () => ({ mutateAsync, isPending: false }) }));
 
-const food: Category = { id: '11111111-1111-4111-8111-111111111111', name: 'Food', color: '#f43f5e' };
-const travel: Category = { id: '22222222-2222-4222-8222-222222222222', name: 'Travel', color: '#3b82f6' };
+const food: Category = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'Food',
+  color: '#f43f5e',
+  subcategories: [
+    { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Groceries' },
+    { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Dining out' },
+  ],
+};
+const travel: Category = { id: '22222222-2222-4222-8222-222222222222', name: 'Travel', color: '#3b82f6', subcategories: [] };
 
 const ui = (categories: Category[]) => (
   <MemoryRouter>
@@ -50,5 +58,28 @@ describe('ExpenseForm', () => {
 
     expect(mutateAsync).not.toHaveBeenCalled();
     expect(screen.getByText(/up to 2 decimals/i)).toBeInTheDocument();
+  });
+
+  it('shows a dependent subcategory dropdown, optional, reset when the category changes', async () => {
+    render(ui([food, travel]));
+    // Food has subcategories; pick one.
+    await userEvent.selectOptions(screen.getByLabelText(/subcategory/i), 'Groceries');
+    await userEvent.type(screen.getByLabelText(/amount/i), '10');
+    await userEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+    expect(mutateAsync.mock.calls[0][0]).toMatchObject({ categoryId: food.id, subcategoryId: food.subcategories[0].id });
+
+    // Travel has none: the dropdown disappears and no stale subcategory is sent.
+    mutateAsync.mockClear();
+    await userEvent.selectOptions(screen.getByLabelText('Category'), 'Travel');
+    expect(screen.queryByLabelText(/subcategory/i)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+    expect(mutateAsync.mock.calls[0][0]).toMatchObject({ categoryId: travel.id, subcategoryId: null });
+  });
+
+  it('sends a null subcategory when none is chosen', async () => {
+    render(ui([food]));
+    await userEvent.type(screen.getByLabelText(/amount/i), '10');
+    await userEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+    expect(mutateAsync.mock.calls[0][0]).toMatchObject({ categoryId: food.id, subcategoryId: null });
   });
 });

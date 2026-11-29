@@ -97,5 +97,20 @@ export function useCategoryMutations() {
       mutationFn: async (id: string) => void (await api.delete(`/categories/${id}`)),
       onSuccess: invalidate,
     }),
+    createSub: useMutation({
+      mutationFn: async (v: { categoryId: string; name: string }) =>
+        (await api.post(`/categories/${v.categoryId}/subcategories`, { name: v.name })).data,
+      onSuccess: invalidate,
+    }),
+    renameSub: useMutation({
+      mutationFn: async (v: { categoryId: string; id: string; name: string }) =>
+        (await api.patch(`/categories/${v.categoryId}/subcategories/${v.id}`, { name: v.name })).data,
+      onSuccess: invalidate,
+    }),
+    removeSub: useMutation({
+      mutationFn: async (v: { categoryId: string; id: string }) =>
+        void (await api.delete(`/categories/${v.categoryId}/subcategories/${v.id}`)),
+      onSuccess: invalidate,
+    }),
   };
 }

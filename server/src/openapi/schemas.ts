@@ -24,11 +24,16 @@ export const UserSchema = z
   .object({ id: z.uuid(), email: z.email(), createdAt: z.iso.datetime() })
   .openapi('User');
 
+export const SubcategorySchema = z
+  .object({ id: z.uuid(), name: z.string().openapi({ example: 'Electricity bill' }) })
+  .openapi('Subcategory');
+
 export const CategorySchema = z
   .object({
     id: z.uuid(),
     name: z.string().openapi({ example: 'Groceries' }),
     color: z.string().regex(/^#[0-9a-f]{6}$/i).openapi({ example: '#8b5cf6', description: 'Hex accent assigned by the server.' }),
+    subcategories: z.array(SubcategorySchema),
   })
   .openapi('Category');
 
@@ -41,7 +46,8 @@ export const ExpenseSchema = z
     note: z.string().nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
-    category: CategorySchema,
+    category: CategorySchema.omit({ subcategories: true }),
+    subcategory: SubcategorySchema.nullable(),
   })
   .openapi('Expense');
 
@@ -95,6 +101,7 @@ export const HealthSchema = z
   .openapi('Health');
 
 export const UserEnvelope = z.object({ user: UserSchema });
+export const SubcategoryEnvelope = z.object({ subcategory: SubcategorySchema });
 export const CategoryEnvelope = z.object({ category: CategorySchema });
 export const CategoryListEnvelope = z.object({ categories: z.array(CategorySchema) });
 export const ExpenseEnvelope = z.object({ expense: ExpenseSchema });

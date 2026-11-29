@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Pencil, Plus, Tags, Trash2, X } from 'lucide-react';
 import { ACCENT } from '../lib/colors';
-import { errorMessage, type Category } from '../lib/api';
+import { errorMessage, type Category, type Subcategory } from '../lib/api';
 import { useCategories, useCategoryMutations } from '../lib/queries';
 import { Button, Card, EmptyState, ErrorText, Input, PageHeader, Spinner } from '../components/ui';
 
 export function Categories() {
   const { data, isLoading } = useCategories();
-  const { create, rename, remove } = useCategoryMutations();
+  const { create, rename, remove, createSub, renameSub, removeSub } = useCategoryMutations();
   const [name, setName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -40,6 +40,12 @@ export function Categories() {
     if (window.confirm(`Delete category "${c.name}"?`)) void run(() => remove.mutateAsync(c.id));
   };
 
+  const addSub = (c: Category, subName: string) => run(() => createSub.mutateAsync({ categoryId: c.id, name: subName }));
+  const saveSub = (c: Category, s: Subcategory, subName: string) => run(() => renameSub.mutateAsync({ categoryId: c.id, id: s.id, name: subName }));
+  const delSub = (c: Category, s: Subcategory) => {
+    if (window.confirm(`Delete subcategory "${s.name}"?`)) void run(() => removeSub.mutateAsync({ categoryId: c.id, id: s.id }));
+  };
+
   return (
     <>
       <PageHeader accent={ACCENT.violet} icon={<Tags />} title="Categories" subtitle="Organise how you group your spending" />
@@ -69,7 +75,8 @@ export function Categories() {
               const accent = c.color;
               const editing = editingId === c.id;
               return (
-                <li key={c.id} className="flex items-center gap-4 px-5 py-4 sm:px-7">
+                <li key={c.id} className="px-5 py-4 sm:px-7">
+                <div className="flex items-center gap-4">
                   <span className="size-3 shrink-0 rounded-full" style={{ background: accent }} aria-hidden />
                   {editing ? (
                     <form
@@ -105,6 +112,8 @@ export function Categories() {
                       </button>
                     </>
                   )}
+                </div>
+                <SubcategoryList category={c} onAdd={addSub} onRename={saveSub} onDelete={delSub} />
                 </li>
               );
             })}
@@ -112,5 +121,80 @@ export function Categories() {
         )}
       </Card>
     </>
+  );
+}
+
+type SubProps = {
+  category: Category;
+  onAdd: (c: Category, name: string) => Promise<boolean>;
+  onRename: (c: Category, s: Subcategory, name: string) => Promise<boolean>;
+  onDelete: (c: Category, s: Subcategory) => void;
+};
+
+// Optional second level: chips for existing subcategories plus an inline "add" field.
+function SubcategoryList({ category, onAdd, onRename, onDelete }: SubProps) {
+  const [name, setName] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+
+  return (
+    <div className="mt-3 pl-7">
+      {category.subcategories.length > 0 && (
+        <ul className="mb-3 flex flex-wrap gap-2" aria-label={`${category.name} subcategories`}>
+          {category.subcategories.map((s) =>
+            editingId === s.id ? (
+              <li key={s.id}>
+                <form
+                  className="flex gap-1"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const next = draft.trim();
+                    if (!next || next === s.name || (await onRename(category, s, next))) setEditingId(null);
+                  }}
+                >
+                  <Input autoFocus aria-label={`Rename ${s.name}`} maxLength={50} value={draft} onChange={(e) => setDraft(e.target.value)} className="w-40 py-1.5 text-sm" />
+                  <button type="submit" aria-label="Save subcategory name" className="rounded-full p-1.5 text-emerald-500 transition hover:bg-emerald-500/10">
+                    <Check className="size-4" />
+                  </button>
+                  <button type="button" aria-label="Cancel" onClick={() => setEditingId(null)} className="rounded-full p-1.5 text-muted transition hover:bg-surface-2">
+                    <X className="size-4" />
+                  </button>
+                </form>
+              </li>
+            ) : (
+              <li key={s.id} className="flex items-center gap-1 rounded-full border border-line bg-surface-2 py-1 pl-3 pr-1 text-sm">
+                <span>{s.name}</span>
+                <button
+                  onClick={() => {
+                    setEditingId(s.id);
+                    setDraft(s.name);
+                  }}
+                  aria-label={`Rename subcategory ${s.name}`}
+                  className="rounded-full p-1.5 text-muted transition hover:text-fg"
+                >
+                  <Pencil className="size-3.5" />
+                </button>
+                <button onClick={() => onDelete(category, s)} aria-label={`Delete subcategory ${s.name}`} className="rounded-full p-1.5 text-muted transition hover:text-rose-500">
+                  <Trash2 className="size-3.5" />
+                </button>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+      <form
+        className="flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (name.trim() && (await onAdd(category, name.trim()))) setName('');
+        }}
+      >
+        <Input aria-label={`New subcategory for ${category.name}`} placeholder="Add subcategory (optional)" maxLength={50} value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1 py-1.5 text-sm" />
+        <Button type="submit" variant="ghost" disabled={!name.trim()}>
+          <Plus className="size-4" aria-hidden />
+          Add
+        </Button>
+      </form>
+    </div>
   );
 }

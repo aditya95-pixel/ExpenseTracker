@@ -16,18 +16,20 @@ export function errorMessage(e: unknown): string {
 }
 
 export type User = { id: string; email: string; createdAt: string };
-export type Category = { id: string; name: string; color: string };
+export type Subcategory = { id: string; name: string };
+export type Category = { id: string; name: string; color: string; subcategories: Subcategory[] };
 export type Expense = {
   id: string;
   amountCents: number;
   currency: string;
   date: string;
   note: string | null;
-  category: Category;
+  category: Omit<Category, 'subcategories'>;
+  subcategory: Subcategory | null;
 };
 export type ExpensePage = { items: Expense[]; nextCursor: string | null };
 export type Summary = { currency: string; totalCents: number; count: number; averageCents: number };
 export type CategoryTotal = { categoryId: string; name: string; color: string; totalCents: number; count: number; share: number };
 export type MonthTotal = { month: string; totalCents: number; count: number };
-export type ExpenseInput = { amountCents: number; categoryId: string; date: string; note?: string };
+export type ExpenseInput = { amountCents: number; categoryId: string; subcategoryId?: string | null; date: string; note?: string };
 export type ExpenseFilters = { categoryId?: string; from?: string; to?: string };

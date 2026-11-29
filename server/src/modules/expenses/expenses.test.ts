@@ -185,3 +185,76 @@ describe('listing', () => {
     expect(res.body.items).toEqual([]);
   });
 });
+
+describe('subcategories', () => {
+  const today = '2026-11-27';
+  let home: string;
+  let groceries: string;
+  let cabs: string; // belongs to `travel`, used to test mismatches
+
+  beforeAll(async () => {
+    home = (await alice.post('/api/categories').send({ name: 'Home' })).body.category.id;
+    groceries = (await alice.post(`/api/categories/${home}/subcategories`).send({ name: 'Groceries' })).body.subcategory.id;
+    cabs = (await alice.post(`/api/categories/${travel}/subcategories`).send({ name: 'Cabs' })).body.subcategory.id;
+  });
+
+  it('lists subcategories nested under their category, sorted by name', async () => {
+    await alice.post(`/api/categories/${home}/subcategories`).send({ name: 'Electricity bill' });
+    const cat = (await alice.get('/api/categories')).body.categories.find((c: { id: string }) => c.id === home);
+    expect(cat.subcategories.map((s: { name: string }) => s.name)).toEqual(['Electricity bill', 'Groceries']);
+  });
+
+  it('rejects duplicate names within a category but allows them across categories', async () => {
+    const dup = await alice.post(`/api/categories/${home}/subcategories`).send({ name: 'Groceries' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.code).toBe('SUBCATEGORY_EXISTS');
+    expect((await alice.post(`/api/categories/${food}/subcategories`).send({ name: 'Groceries' })).status).toBe(201);
+  });
+
+  it("hides other users' categories and subcategories (404)", async () => {
+    expect((await bob.post(`/api/categories/${home}/subcategories`).send({ name: 'x' })).status).toBe(404);
+    expect((await bob.patch(`/api/categories/${home}/subcategories/${groceries}`).send({ name: 'x' })).status).toBe(404);
+    expect((await bob.delete(`/api/categories/${home}/subcategories/${groceries}`)).status).toBe(404);
+  });
+
+  it('stores an optional subcategory on an expense and returns it', async () => {
+    const withSub = await addExpense(alice, { amountCents: 500, categoryId: home, subcategoryId: groceries, date: today });
+    expect(withSub.status).toBe(201);
+    expect(withSub.body.expense.subcategory).toEqual({ id: groceries, name: 'Groceries' });
+    const without = await addExpense(alice, { amountCents: 500, categoryId: home, date: today });
+    expect(without.body.expense.subcategory).toBeNull();
+  });
+
+  it('rejects a subcategory from another category or another user', async () => {
+    const wrongCat = await addExpense(alice, { amountCents: 500, categoryId: home, subcategoryId: cabs, date: today });
+    expect(wrongCat.status).toBe(400);
+    expect(wrongCat.body.error.code).toBe('INVALID_SUBCATEGORY');
+    const bobHome = (await bob.post('/api/categories').send({ name: 'Home' })).body.category.id;
+    const crossUser = await addExpense(bob, { amountCents: 500, categoryId: bobHome, subcategoryId: groceries, date: today });
+    expect(crossUser.status).toBe(400);
+  });
+
+  it('validates on update, clears with null, and drops the old one when the category changes', async () => {
+    const id = (await addExpense(alice, { amountCents: 500, categoryId: home, subcategoryId: groceries, date: today })).body.expense.id;
+    // A bad pairing against the existing category is rejected.
+    expect((await alice.patch(`/api/expenses/${id}`).send({ subcategoryId: cabs })).status).toBe(400);
+    // Changing only the category clears the now-foreign subcategory.
+    const moved = await alice.patch(`/api/expenses/${id}`).send({ categoryId: travel });
+    expect(moved.body.expense.subcategory).toBeNull();
+    // Changing both together works, and null clears it explicitly.
+    const both = await alice.patch(`/api/expenses/${id}`).send({ categoryId: travel, subcategoryId: cabs });
+    expect(both.body.expense.subcategory.id).toBe(cabs);
+    const cleared = await alice.patch(`/api/expenses/${id}`).send({ subcategoryId: null });
+    expect(cleared.body.expense.subcategory).toBeNull();
+  });
+
+  it('refuses to delete a subcategory that still has expenses, then allows it once unused', async () => {
+    const sub = (await alice.post(`/api/categories/${home}/subcategories`).send({ name: 'Temp' })).body.subcategory.id;
+    const exp = (await addExpense(alice, { amountCents: 100, categoryId: home, subcategoryId: sub, date: today })).body.expense.id;
+    const blocked = await alice.delete(`/api/categories/${home}/subcategories/${sub}`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('SUBCATEGORY_IN_USE');
+    await alice.delete(`/api/expenses/${exp}`);
+    expect((await alice.delete(`/api/categories/${home}/subcategories/${sub}`)).status).toBe(204);
+  });
+});

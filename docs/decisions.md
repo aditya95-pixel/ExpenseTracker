@@ -121,3 +121,14 @@ The dev machine has no Docker, so a CI job builds the image on every push, runs 
 (`NODE_ENV=production`, migrations at start) against a Postgres service, and smoke-tests it: health, readiness, the SPA,
 deep links, JSON 404s, security headers, non-root user, a real write, refusal to boot with a weak secret, and a clean
 SIGTERM shutdown. The shutdown path cannot be tested on Windows (no SIGTERM delivery to Node), so CI is its only check.
+
+## 23. Subcategories as a separate table, optional on expenses
+A subcategory (Home -> Electricity bill) is its own `Subcategory` row owned by a category, with a unique name per category,
+and `Expense.subcategoryId` is nullable. Considered a self-referencing `Category.parentId`, but that allows unlimited depth,
+makes "category" queries and analytics ambiguous (is a parent's total its own or its children's?), and weakens the
+`(userId, name)` uniqueness. A separate table keeps exactly two levels and leaves every existing category aggregate
+untouched. Ownership has no `userId` column: it is derived through the parent category, so every query filters on
+`category: { userId }`. The invariant "the subcategory belongs to the expense's category" is enforced in the service on
+create and update (moving an expense to another category without picking a subcategory clears the old one), with a
+Restrict foreign key as the backstop, mirroring how categories with expenses cannot be deleted. The migration is purely
+additive (a new table and a nullable column), so it is safe for the expand-then-contract deploy flow.
